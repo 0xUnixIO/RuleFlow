@@ -28,6 +28,8 @@ function timeAgo(d: string | null) {
   return `${Math.floor(h / 24)} 天前`;
 }
 
+const TAILSCALE_CONFIG_TEMPLATE = JSON.stringify({ "auth-key": "", "dns-server": "", "test-url": "" }, null, 2);
+
 export default function NodesPage() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState({ protocol: "", enabled: "", search: "", source: "" });
@@ -278,19 +280,33 @@ export default function NodesPage() {
             <div className="space-y-2"><Label>名称</Label><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></div>
             <div className="space-y-2">
               <Label>协议</Label>
-              <Select value={form.protocol} onValueChange={(v) => setForm((f) => ({ ...f, protocol: v }))}>
+              <Select
+                value={form.protocol}
+                onValueChange={(v) => setForm((f) => ({
+                  ...f,
+                  protocol: v,
+                  config: v === "tailscale" && f.config.trim() === "{}" ? TAILSCALE_CONFIG_TEMPLATE : f.config,
+                }))}
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {["trojan", "vmess", "vless", "ss", "ssr", "wireguard", "hysteria", "hysteria2", "tuic"].map((p) => (
+                  {["trojan", "vmess", "vless", "ss", "ssr", "wireguard", "tailscale", "hysteria", "hysteria2", "tuic"].map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2 space-y-2"><Label>服务器</Label><Input value={form.server} onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} /></div>
-              <div className="space-y-2"><Label>端口</Label><Input type="number" value={form.port} onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) }))} /></div>
-            </div>
+            {form.protocol === "tailscale" ? (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 sing-box 中生成，Clash / Stash 会跳过。
+                配置项：auth-key（留空则交互式登录）、control-url、hostname、dns-server、test-url（仅 http://）、section-name（Surge 段名，默认节点名）、accept-routes（sing-box，默认 true）。
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2 space-y-2"><Label>服务器</Label><Input value={form.server} onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} /></div>
+                <div className="space-y-2"><Label>端口</Label><Input type="number" value={form.port} onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) }))} /></div>
+              </div>
+            )}
             <div className="space-y-2"><Label>配置 (JSON)</Label><Textarea value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" /></div>
             <div className="space-y-2"><Label>标签（逗号分隔）</Label><Input value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} /></div>
             <div className="flex items-center justify-between"><Label>启用</Label><Switch checked={form.enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} /></div>

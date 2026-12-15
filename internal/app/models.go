@@ -98,7 +98,7 @@ type Group struct {
 
 // ProxyNode 通用代理节点
 type ProxyNode struct {
-	Protocol    string                 // 协议类型: trojan, vmess, vless, ss, wireguard, anytls, hysteria2, tuic
+	Protocol    string                 // 协议类型: trojan, vmess, vless, ss, wireguard, anytls, hysteria2, tuic, tailscale
 	Name        string                 // 节点名称
 	Server      string                 // 服务器地址
 	Port        int                    // 端口
@@ -211,6 +211,11 @@ func buildProxies(nodes []*ProxyNode) ([]Proxy, []string) {
 	proxyNames := make([]string, 0, len(nodes))
 
 	for i, node := range nodes {
+		// Clash / Stash 不支持 Tailscale，跳过；模板里引用它的分组成员和规则会被自动清理。
+		if node.Protocol == ProtocolTailscale {
+			continue
+		}
+
 		proxyName := ensureNodeName(node, i)
 		proxyNames = append(proxyNames, proxyName)
 

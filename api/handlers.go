@@ -958,7 +958,31 @@ func (h *Handlers) buildManualNodeFromRequest(req manualNodeRequest, existing *d
 		}, nil
 	}
 
-	if existing != nil && existing.Protocol != "wireguard" && strings.TrimSpace(req.ShareURL) == "" {
+	if req.Protocol == app.ProtocolTailscale {
+		config := req.Config
+		if config == nil {
+			config = map[string]interface{}{}
+		}
+		if err := app.ValidateTailscaleOptions(config); err != nil {
+			return nil, err
+		}
+		// Tailscale 没有传统意义上的服务器，server / port 记录控制服务器地址，便于列表展示。
+		server, port, err := app.TailscaleControlEndpoint(config)
+		if err != nil {
+			return nil, err
+		}
+		return &database.Node{
+			Name:     strings.TrimSpace(req.Name),
+			Protocol: req.Protocol,
+			Server:   server,
+			Port:     port,
+			Config:   config,
+			Tags:     tags,
+			Enabled:  req.Enabled,
+		}, nil
+	}
+
+	if existing != nil && existing.Protocol != "wireguard" && existing.Protocol != app.ProtocolTailscale && strings.TrimSpace(req.ShareURL) == "" {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = existing.Name

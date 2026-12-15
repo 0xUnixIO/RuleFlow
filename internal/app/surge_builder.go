@@ -47,12 +47,12 @@ func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (
 
 	// 渲染最终节点行
 	nodeLines := make([]string, 0, len(clonedNodes))
-	wireGuardSections := make([]string, 0)
+	nodeSections := make([]string, 0)
 	for i, node := range clonedNodes {
 		name := ensureNodeName(node, i)
 		nodeLines = append(nodeLines, surgeProxyLine(node, name))
-		if section := surgeWireGuardSection(node, name); section != "" {
-			wireGuardSections = append(wireGuardSections, section)
+		if section := surgeNodeSection(node, name); section != "" {
+			nodeSections = append(nodeSections, section)
 		}
 	}
 
@@ -63,7 +63,7 @@ func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (
 	section := ""
 	// 用于 [Proxy] section：记录是否已找到 __NODES__ 占位行
 	proxyNodesInserted := false
-	wireGuardSectionsInserted := false
+	nodeSectionsInserted := false
 	// 缓存 [Proxy] section 末尾插入位置
 	pendingProxyLines := []string(nil)
 
@@ -77,12 +77,12 @@ func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (
 			if section == "[Proxy]" && !proxyNodesInserted {
 				out = append(out, pendingProxyLines...)
 				out = append(out, nodeLines...)
-				out = append(out, wireGuardSections...)
+				out = append(out, nodeSections...)
 				proxyNodesInserted = true
-				wireGuardSectionsInserted = true
-			} else if section == "[Proxy]" && len(wireGuardSections) > 0 && !wireGuardSectionsInserted {
-				out = append(out, wireGuardSections...)
-				wireGuardSectionsInserted = true
+				nodeSectionsInserted = true
+			} else if section == "[Proxy]" && len(nodeSections) > 0 && !nodeSectionsInserted {
+				out = append(out, nodeSections...)
+				nodeSectionsInserted = true
 			}
 			pendingProxyLines = nil
 
@@ -129,8 +129,9 @@ func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (
 	if section == "[Proxy]" && !proxyNodesInserted {
 		out = append(out, pendingProxyLines...)
 		out = append(out, nodeLines...)
-		out = append(out, wireGuardSections...)
-		wireGuardSectionsInserted = true
+		out = append(out, nodeSections...)
+	} else if section == "[Proxy]" && len(nodeSections) > 0 && !nodeSectionsInserted {
+		out = append(out, nodeSections...)
 	}
 
 	out = pruneSurgeRulesWithMissingPolicies(out)
@@ -394,6 +395,7 @@ func filterExistingNodeNames(names []string, known map[string]struct{}) []string
 func BuildSurgeFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
 	nodeNames := make([]string, 0, len(nodes))
 	nodeLines := make([]string, 0, len(nodes))
+	nodeSections := make([]string, 0)
 	for i, node := range nodes {
 		if node.Protocol == "vless" {
 			continue
@@ -401,6 +403,9 @@ func BuildSurgeFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
 		name := ensureNodeName(node, i)
 		nodeNames = append(nodeNames, name)
 		nodeLines = append(nodeLines, surgeProxyLine(node, name))
+		if section := surgeNodeSection(node, name); section != "" {
+			nodeSections = append(nodeSections, section)
+		}
 	}
 
 	var sb strings.Builder
@@ -414,6 +419,9 @@ func BuildSurgeFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
 	for _, l := range nodeLines {
 		sb.WriteString(l)
 		sb.WriteString("\n")
+	}
+	for _, s := range nodeSections {
+		sb.WriteString(s)
 	}
 	sb.WriteString("\n")
 
@@ -693,10 +701,24 @@ func surgeProxyLine(node *ProxyNode, name string) string {
 		}
 		return appendUnderlyingProxy(strings.Join(parts, ", "))
 
+	case ProtocolTailscale:
+		return appendUnderlyingProxy(surgeTailscaleProxyLine(node, name))
+
 	default:
 		// 未知协议，生成注释行
 		return fmt.Sprintf("# 不支持的协议: %s (%s)", node.Protocol, name)
 	}
+}
+
+// surgeNodeSection 返回节点需要的独立配置段（[WireGuard xxx] 或 [Tailscale xxx]），没有则返回空串。
+func surgeNodeSection(node *ProxyNode, name string) string {
+	switch node.Protocol {
+	case "wireguard":
+		return surgeWireGuardSection(node, name)
+	case ProtocolTailscale:
+		return surgeTailscaleSection(node, name)
+	}
+	return ""
 }
 
 func surgeWireGuardSection(node *ProxyNode, name string) string {

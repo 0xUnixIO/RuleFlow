@@ -59,9 +59,12 @@ func buildSingBoxOutbounds(nodes []*ProxyNode) ([]map[string]interface{}, []map[
 
 	for i, node := range nodes {
 		name := ensureNodeName(node, i)
-		if strings.EqualFold(node.Protocol, "wireguard") {
+		switch strings.ToLower(node.Protocol) {
+		case "wireguard":
 			endpoints = append(endpoints, singBoxWireGuardEndpoint(node, name))
-		} else {
+		case ProtocolTailscale:
+			endpoints = append(endpoints, singBoxTailscaleEndpoint(node, name))
+		default:
 			outbounds = append(outbounds, singBoxOutbound(node, name))
 		}
 		names = append(names, name)

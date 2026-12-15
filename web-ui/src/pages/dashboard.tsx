@@ -73,6 +73,7 @@ const PROTOCOL_COLORS: Record<string, string> = {
   ss: "bg-emerald-500",
   ssr: "bg-teal-500",
   wireguard: "bg-orange-500",
+  tailscale: "bg-sky-500",
   hysteria: "bg-pink-500",
   hysteria2: "bg-rose-500",
   tuic: "bg-amber-500",
