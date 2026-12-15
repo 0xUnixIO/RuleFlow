@@ -27,8 +27,8 @@ func urlParamInt64(r *http.Request, key string) (int64, error) {
 	return strconv.ParseInt(chi.URLParam(r, key), 10, 64)
 }
 
-// policyConfigCache 策略配置缓存接口
-type policyConfigCache interface {
+// PolicyConfigCache 策略配置缓存接口
+type PolicyConfigCache interface {
 	GetPolicyConfig(ctx context.Context, token string) (string, error)
 	SetPolicyConfig(ctx context.Context, token, yaml string) error
 	DeletePolicyConfig(ctx context.Context, token string) error
@@ -72,7 +72,7 @@ type Handlers struct {
 	maintenanceService      *services.MaintenanceService
 	subscriptionSyncService *services.SubscriptionSyncService
 	ruleSourceSyncService   *services.RuleSourceSyncService
-	policyCache             policyConfigCache
+	policyCache             PolicyConfigCache
 	redisClient             *cache.Client
 	db                      *database.DB
 }
@@ -87,7 +87,7 @@ func NewHandlers(
 	maintenanceService *services.MaintenanceService,
 	subscriptionSyncService *services.SubscriptionSyncService,
 	ruleSourceSyncService *services.RuleSourceSyncService,
-	policyCache policyConfigCache,
+	policyCache PolicyConfigCache,
 	redisClient *cache.Client,
 	db *database.DB,
 ) *Handlers {

@@ -133,7 +133,13 @@ func main() {
 	}
 
 	// 创建 API 处理器
-	apiHandlers := api.NewHandlers(subscriptionService, templateService, configPolicyService, ruleSourceService, nodeService, maintenanceService, subscriptionSyncService, ruleSourceSyncService, subscriptionCache, redisClient, db)
+	// Redis 不可用时 subscriptionCache 是 nil 指针。直接传给接口参数会得到一个非 nil 的接口值，
+	// 处理器里的 nil 判断失效，/subscribe 会空指针 panic，所以只在缓存存在时才赋值。
+	var policyCache api.PolicyConfigCache
+	if subscriptionCache != nil {
+		policyCache = subscriptionCache
+	}
+	apiHandlers := api.NewHandlers(subscriptionService, templateService, configPolicyService, ruleSourceService, nodeService, maintenanceService, subscriptionSyncService, ruleSourceSyncService, policyCache, redisClient, db)
 
 	// 启动服务器（backupHandlers 通过 setupRoutes 注册）
 	port := cfg.Port

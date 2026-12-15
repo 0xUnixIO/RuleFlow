@@ -59,12 +59,17 @@ func NewSubscriptionSyncService(
 	policyRepo *database.ConfigPolicyRepo,
 	policyCache *cache.SubscriptionCache,
 ) *SubscriptionSyncService {
-	return &SubscriptionSyncService{
-		subRepo:     subRepo,
-		nodeRepo:    nodeRepo,
-		policyRepo:  policyRepo,
-		policyCache: policyCache,
+	s := &SubscriptionSyncService{
+		subRepo:    subRepo,
+		nodeRepo:   nodeRepo,
+		policyRepo: policyRepo,
 	}
+	// Redis 不可用时 policyCache 是 nil 指针，直接赋给接口字段会得到非 nil 接口，
+	// 后台同步任务调用它时会空指针 panic 并拖垮整个进程，所以只在非 nil 时赋值。
+	if policyCache != nil {
+		s.policyCache = policyCache
+	}
+	return s
 }
 
 // SyncSubscription 同步指定订阅的节点

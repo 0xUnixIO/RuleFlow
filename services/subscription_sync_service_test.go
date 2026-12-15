@@ -25,3 +25,10 @@ func TestPolicyReferencesSubscription(t *testing.T) {
 		t.Fatalf("nil 策略不应命中")
 	}
 }
+
+func TestNewSubscriptionSyncServiceWithoutRedisKeepsNilCache(t *testing.T) {
+	s := NewSubscriptionSyncService(nil, nil, nil, nil)
+	if s.policyCache != nil {
+		t.Fatalf("Redis 不可用时 policyCache 应为 nil 接口，否则同步任务会空指针 panic")
+	}
+}
