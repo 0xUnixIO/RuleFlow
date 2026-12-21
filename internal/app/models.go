@@ -59,6 +59,11 @@ type Proxy struct {
 	IdleSessionCheckInterval int             `yaml:"idle-session-check-interval,omitempty"`
 	IdleSessionTimeout       int             `yaml:"idle-session-timeout,omitempty"`
 	MinIdleSession           int             `yaml:"min-idle-session,omitempty"`
+	// Tsubasa：指针类型，来源写了 false 也要原样输出
+	FEC  *bool `yaml:"fec,omitempty"`
+	HARQ *bool `yaml:"harq,omitempty"`
+	PQ   *bool `yaml:"pq,omitempty"`
+	Obfs *bool `yaml:"obfs,omitempty"`
 }
 
 type WSOpts struct {
@@ -98,7 +103,7 @@ type Group struct {
 
 // ProxyNode 通用代理节点
 type ProxyNode struct {
-	Protocol    string                 // 协议类型: vless, ss, wireguard, anytls, hysteria2, tuic, tailscale
+	Protocol    string                 // 协议类型: vless, ss, wireguard, anytls, hysteria2, tuic, tailscale, nyx, tsubasa
 	Name        string                 // 节点名称
 	Server      string                 // 服务器地址
 	Port        int                    // 端口
@@ -215,6 +220,10 @@ func buildProxies(nodes []*ProxyNode) ([]Proxy, []string) {
 			addAnyTLSFields(&proxy, node.Options)
 		case "tuic":
 			addTUICFields(&proxy, node.Options)
+		case ProtocolNyx:
+			addNyxFields(&proxy, node.Options)
+		case ProtocolTsubasa:
+			addTsubasaFields(&proxy, node.Options)
 		}
 
 		proxies = append(proxies, proxy)

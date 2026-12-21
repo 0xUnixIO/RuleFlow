@@ -156,6 +156,8 @@ func isValidProtocol(protocol string) bool {
 		"hysteria2": true,
 		"tuic":      true,
 		"tailscale": true,
+		"nyx":       true,
+		"tsubasa":   true,
 	}
 
 	return validProtocols[protocol]

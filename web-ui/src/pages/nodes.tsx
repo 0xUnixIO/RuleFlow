@@ -290,7 +290,7 @@ export default function NodesPage() {
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic"].map((p) => (
+                  {["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic", "nyx", "tsubasa"].map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>
@@ -306,6 +306,11 @@ export default function NodesPage() {
                 <div className="col-span-2 space-y-2"><Label>服务器</Label><Input value={form.server} onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} /></div>
                 <div className="space-y-2"><Label>端口</Label><Input type="number" value={form.port} onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) }))} /></div>
               </div>
+            )}
+            {(form.protocol === "nyx" || form.protocol === "tsubasa") && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                只写进 clash-mihomo 配置；Stash、Surge、sing-box 生成时跳过。官方 mihomo 不认识这个类型，会拒绝加载整份配置。
+              </p>
             )}
             <div className="space-y-2"><Label>配置 (JSON)</Label><Textarea value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" /></div>
             <div className="space-y-2"><Label>标签（逗号分隔）</Label><Input value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} /></div>
@@ -327,7 +332,7 @@ export default function NodesPage() {
           <DialogHeader><DialogTitle>导入节点</DialogTitle></DialogHeader>
           <div className="space-y-2">
             <Label>粘贴分享链接（每行一条）</Label>
-            <Textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} placeholder="ss://...\nvless://...\nanytls://..." className="font-mono text-xs" />
+            <Textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} placeholder="ss://...\nvless://...\nanytls://...\nnyx://...\ntsubasa://..." className="font-mono text-xs" />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>

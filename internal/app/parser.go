@@ -19,7 +19,7 @@ var (
 	anytlsURLPattern    = regexp.MustCompile(`anytls://[^\s]+`)
 	hysteria2URLPattern = regexp.MustCompile(`(?:hysteria2|hy2)://[^\s]+`)
 	tuicURLPattern      = regexp.MustCompile(`tuic://[^\s]+`)
-	allProtocolPattern  = regexp.MustCompile(`(vless|ss|anytls|hysteria2|hy2|tuic)://[^\s]+`)
+	allProtocolPattern  = regexp.MustCompile(`(vless|ss|anytls|hysteria2|hy2|tuic|nyx|tsubasa)://[^\s]+`)
 )
 
 var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;:]*[A-Za-z]`)
@@ -52,15 +52,25 @@ func parseNodeURL(nodeURL string) (*ProxyNode, error) {
 		return parseHysteria2Node(nodeURL)
 	case "tuic":
 		return parseTUICNode(nodeURL)
+	case ProtocolNyx:
+		return parseNyxNode(nodeURL)
+	case ProtocolTsubasa:
+		return parseTsubasaNode(nodeURL)
 	default:
 		return nil, fmt.Errorf("不支持的协议: %s", u.Scheme)
 	}
 }
 
 func parseAnyTLSNode(nodeURL string) (*ProxyNode, error) {
+	return parsePasswordTLSNode(nodeURL, "anytls", "AnyTLS")
+}
+
+// parsePasswordTLSNode 解析“密码 + TLS”形式的链接（AnyTLS、Nyx）：
+// scheme://password@server:port?sni=...&insecure=1&alpn=...&fp=...#name
+func parsePasswordTLSNode(nodeURL, protocol, label string) (*ProxyNode, error) {
 	nodeURL = strings.TrimSpace(nodeURL)
-	if !strings.HasPrefix(nodeURL, "anytls://") {
-		return nil, fmt.Errorf("无效的 AnyTLS 链接格式")
+	if !strings.HasPrefix(nodeURL, protocol+"://") {
+		return nil, fmt.Errorf("无效的 %s 链接格式", label)
 	}
 
 	u, err := url.Parse(nodeURL)
@@ -105,7 +115,71 @@ func parseAnyTLSNode(nodeURL string) (*ProxyNode, error) {
 	}
 
 	return &ProxyNode{
-		Protocol: "anytls",
+		Protocol: protocol,
+		Name:     name,
+		Server:   server,
+		Port:     port,
+		Options:  opts,
+	}, nil
+}
+
+// parseNyxNode 解析 Nyx 节点：nyx://password@server:port?sni=...&insecure=1#name
+// Nyx 跑在真实 TLS 1.3 上，链接字段与 AnyTLS 相同。
+func parseNyxNode(nodeURL string) (*ProxyNode, error) {
+	return parsePasswordTLSNode(nodeURL, ProtocolNyx, "Nyx")
+}
+
+// parseTsubasaNode 解析 Tsubasa 节点：tsubasa://key@server:port?fec=1&pq=1&obfs=0#name
+// Tsubasa 是 UDP 隧道，没有默认端口；fec / harq / pq / obfs 只记录链接里写明的项。
+func parseTsubasaNode(nodeURL string) (*ProxyNode, error) {
+	nodeURL = strings.TrimSpace(nodeURL)
+	if !strings.HasPrefix(nodeURL, "tsubasa://") {
+		return nil, fmt.Errorf("无效的 Tsubasa 链接格式")
+	}
+
+	u, err := url.Parse(nodeURL)
+	if err != nil {
+		return nil, fmt.Errorf("解析 URL 失败: %w", err)
+	}
+
+	password := u.User.Username()
+	if password == "" {
+		return nil, fmt.Errorf("未找到密钥")
+	}
+
+	server := u.Hostname()
+	if server == "" {
+		return nil, fmt.Errorf("未找到服务器地址")
+	}
+
+	if u.Port() == "" {
+		return nil, fmt.Errorf("未找到端口")
+	}
+	port, err := parsePortWithDefault(u.Port(), 0)
+	if err != nil || port <= 0 || port > 65535 {
+		return nil, fmt.Errorf("无效端口: %s", u.Port())
+	}
+
+	query := u.Query()
+	name := query.Get("name")
+	if name == "" {
+		name = decodeURLFragment(u)
+	}
+	if name == "" {
+		name = server
+	}
+
+	opts := map[string]interface{}{
+		"password": password,
+	}
+	for _, key := range []string{"fec", "harq", "pq", "obfs"} {
+		if strings.TrimSpace(query.Get(key)) != "" {
+			opts[key] = queryBool(query, key)
+		}
+	}
+
+	return &ProxyNode{
+		Protocol: ProtocolTsubasa,
 		Name:     name,
 		Server:   server,
 		Port:     port,
@@ -635,7 +709,7 @@ func parseClashYAML(content string) ([]*ProxyNode, error) {
 
 func normalizeProxyProtocol(protocol string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(protocol)) {
-	case "vless", "ss", "wireguard", "anytls", "hysteria2", "tuic":
+	case "vless", "ss", "wireguard", "anytls", "hysteria2", "tuic", ProtocolNyx, ProtocolTsubasa:
 		return strings.ToLower(strings.TrimSpace(protocol)), true
 	case "hy2":
 		return "hysteria2", true

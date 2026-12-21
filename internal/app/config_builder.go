@@ -331,7 +331,7 @@ func BuildYAMLFromTemplateContent(nodes []*ProxyNode, templateContent string, ta
 
 	adaptConfigForTargetNode(mapping, target)
 
-	proxies, nodeNames := buildProxies(nodes)
+	proxies, nodeNames := buildProxies(nodesForYAMLTarget(nodes, target))
 	proxiesNode, err := yamlValueToNode(proxyPayloadForTarget(proxies, target))
 	if err != nil {
 		return "", fmt.Errorf("生成 proxies 失败: %w", err)
@@ -401,7 +401,7 @@ func BuildYAMLFromDefaultTemplate(nodes []*ProxyNode, target string) (string, er
 	cfg := map[string]interface{}{}
 	adaptConfigForTarget(cfg, target)
 
-	proxies, nodeNames := buildProxies(nodes)
+	proxies, nodeNames := buildProxies(nodesForYAMLTarget(nodes, target))
 	cfg["proxies"] = proxyPayloadForTarget(proxies, target)
 	cfg["proxy-groups"] = []Group{
 		{

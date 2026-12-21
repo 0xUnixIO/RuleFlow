@@ -20,6 +20,10 @@ func SerializeNodeURL(name, protocol, server string, port int, config map[string
 		return serializeTUIC(name, server, port, config)
 	case "anytls":
 		return serializeAnyTLS(name, server, port, config)
+	case ProtocolNyx:
+		return serializePasswordTLS(ProtocolNyx, name, server, port, config)
+	case ProtocolTsubasa:
+		return serializeTsubasa(name, server, port, config)
 	default:
 		return "", fmt.Errorf("不支持序列化协议: %s", protocol)
 	}
@@ -97,9 +101,14 @@ func serializeTUIC(name, server string, port int, config map[string]interface{})
 }
 
 func serializeAnyTLS(name, server string, port int, config map[string]interface{}) (string, error) {
+	return serializePasswordTLS("anytls", name, server, port, config)
+}
+
+// serializePasswordTLS 生成“密码 + TLS”形式的链接（AnyTLS、Nyx）。
+func serializePasswordTLS(protocol, name, server string, port int, config map[string]interface{}) (string, error) {
 	password := configStr(config, "password")
 	if password == "" {
-		return "", fmt.Errorf("anytls 节点缺少 password")
+		return "", fmt.Errorf("%s 节点缺少 password", protocol)
 	}
 	q := url.Values{}
 	if tls := configMap(config, "tls"); tls != nil {
@@ -110,7 +119,29 @@ func serializeAnyTLS(name, server string, port int, config map[string]interface{
 			q.Set("insecure", "1")
 		}
 	}
-	raw := fmt.Sprintf("anytls://%s@%s:%d", url.PathEscape(password), server, port)
+	raw := fmt.Sprintf("%s://%s@%s:%d", protocol, url.PathEscape(password), server, port)
+	if encoded := q.Encode(); encoded != "" {
+		raw += "?" + encoded
+	}
+	return raw + "#" + url.PathEscape(name), nil
+}
+
+func serializeTsubasa(name, server string, port int, config map[string]interface{}) (string, error) {
+	password := configStr(config, "password")
+	if password == "" {
+		return "", fmt.Errorf("tsubasa 节点缺少 password")
+	}
+	q := url.Values{}
+	for _, key := range []string{"fec", "harq", "pq", "obfs"} {
+		if value, ok := config[key].(bool); ok {
+			if value {
+				q.Set(key, "1")
+			} else {
+				q.Set(key, "0")
+			}
+		}
+	}
+	raw := fmt.Sprintf("tsubasa://%s@%s:%d", url.PathEscape(password), server, port)
 	if encoded := q.Encode(); encoded != "" {
 		raw += "?" + encoded
 	}

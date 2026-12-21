@@ -13,10 +13,10 @@ import (
 func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (string, error) {
 	clonedNodes := cloneProxyNodes(nodes)
 
-	// Surge 不支持 vless 协议，过滤掉
+	// Surge 不支持 vless、Nyx、Tsubasa，过滤掉
 	filtered := clonedNodes[:0]
 	for _, n := range clonedNodes {
-		if n.Protocol != "vless" {
+		if n.Protocol != "vless" && !isNyxOrTsubasa(n.Protocol) {
 			filtered = append(filtered, n)
 		}
 	}
@@ -397,7 +397,7 @@ func BuildSurgeFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
 	nodeLines := make([]string, 0, len(nodes))
 	nodeSections := make([]string, 0)
 	for i, node := range nodes {
-		if node.Protocol == "vless" {
+		if node.Protocol == "vless" || isNyxOrTsubasa(node.Protocol) {
 			continue
 		}
 		name := ensureNodeName(node, i)

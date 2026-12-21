@@ -12,7 +12,8 @@ func BuildSingBoxFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
 }
 
 func BuildSingBoxFromTemplateContent(nodes []*ProxyNode, templateContent string) (string, error) {
-	nodeOutbounds, nodeEndpoints, nodeNames := buildSingBoxOutbounds(nodes)
+	// sing-box 不认识 Nyx / Tsubasa，跳过
+	nodeOutbounds, nodeEndpoints, nodeNames := buildSingBoxOutbounds(withoutNyxTsubasaNodes(nodes))
 	allNodes := fallbackSingBoxOutboundList(nodeNames, []string{"DIRECT"})
 
 	extraOutbounds := make([]map[string]interface{}, 0, len(nodeOutbounds))
