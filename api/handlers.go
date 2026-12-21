@@ -1520,6 +1520,8 @@ func configResponseMetaForTarget(target string) configResponseMeta {
 		return configResponseMeta{filename: "sing_box_config.json", contentType: "application/json; charset=utf-8"}
 	case "clash-mihomo":
 		return configResponseMeta{filename: "clash-mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
+	case app.TargetMihomoCopy:
+		return configResponseMeta{filename: "mihomo-copy_config.yaml", contentType: "text/yaml; charset=utf-8"}
 	default:
 		return configResponseMeta{filename: "clash-mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
 	}
@@ -1540,6 +1542,8 @@ func resolveConfigTarget(rawTarget, fallback string) (string, error) {
 	switch normalized {
 	case "clash", "clash-meta", "clash-mihomo":
 		return "clash-mihomo", nil
+	case app.TargetMihomoCopy:
+		return app.TargetMihomoCopy, nil
 	case "stash":
 		return "stash", nil
 	case "surge":

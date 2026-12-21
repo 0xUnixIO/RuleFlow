@@ -146,10 +146,10 @@ type yamlTestConfig struct {
 	} `yaml:"proxy-groups"`
 }
 
-func TestClashMihomoOutputsNyxAndTsubasa(t *testing.T) {
-	config, err := BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, "clash-mihomo")
+func TestMihomoCopyOutputsNyxAndTsubasa(t *testing.T) {
+	config, err := BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, TargetMihomoCopy)
 	if err != nil {
-		t.Fatalf("生成 clash-mihomo 配置失败: %v", err)
+		t.Fatalf("生成 mihomo-copy 配置失败: %v", err)
 	}
 	var cfg yamlTestConfig
 	if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
@@ -182,7 +182,7 @@ func TestClashMihomoOutputsNyxAndTsubasa(t *testing.T) {
 	}
 
 	// 默认模板同样输出
-	config, err = BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), "clash-mihomo")
+	config, err = BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), TargetMihomoCopy)
 	if err != nil {
 		t.Fatalf("默认模板生成失败: %v", err)
 	}
@@ -191,28 +191,77 @@ func TestClashMihomoOutputsNyxAndTsubasa(t *testing.T) {
 	}
 }
 
-func TestStashSkipsNyxAndTsubasa(t *testing.T) {
-	builds := map[string]func() (string, error){
-		"template": func() (string, error) {
-			return BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, "stash")
-		},
-		"default": func() (string, error) { return BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), "stash") },
+// 官方 mihomo 与 Stash 不认识 nyx / tsubasa，遇到会拒绝整份配置，所以必须跳过。
+func TestClashMihomoAndStashSkipNyxAndTsubasa(t *testing.T) {
+	for _, target := range []string{"clash-mihomo", "stash"} {
+		builds := map[string]func() (string, error){
+			"template": func() (string, error) {
+				return BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, target)
+			},
+			"default": func() (string, error) { return BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), target) },
+		}
+		for name, build := range builds {
+			config, err := build()
+			if err != nil {
+				t.Fatalf("[%s/%s] 生成配置失败: %v", target, name, err)
+			}
+			if strings.Contains(config, "Nyx") || strings.Contains(config, "Tsubasa") {
+				t.Fatalf("[%s/%s] 配置不应出现 Nyx / Tsubasa，实际配置为:\n%s", target, name, config)
+			}
+			var cfg yamlTestConfig
+			if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
+				t.Fatalf("[%s/%s] 生成的 YAML 不合法: %v", target, name, err)
+			}
+			if len(cfg.Proxies) != 1 || cfg.Proxies[0]["name"] != "SS Node" {
+				t.Fatalf("[%s/%s] 期望只保留 SS 节点，实际 proxies: %v", target, name, cfg.Proxies)
+			}
+		}
 	}
-	for name, build := range builds {
-		config, err := build()
+}
+
+// 没有 Nyx / Tsubasa 节点时，mihomo-copy 与 clash-mihomo 的输出逐字节相同（含 VLESS servername、分组字段等适配）。
+func TestMihomoCopyMatchesClashMihomoFormat(t *testing.T) {
+	templateContent := `port: 7890
+proxy-groups:
+  - name: Auto
+    type: url-test
+    proxies: ["__NODES__"]
+    benchmark-url: http://cp.cloudflare.com/generate_204
+proxies: []
+rules:
+  - MATCH,Auto
+`
+	nodes := func() []*ProxyNode {
+		vless, err := ParseNodeURL("vless://11111111-2222-3333-4444-555555555555@vless.example.com:443?security=tls&sni=sni.example.com&type=ws&path=%2Fws#VLESS%20Node")
 		if err != nil {
-			t.Fatalf("[%s] 生成 Stash 配置失败: %v", name, err)
+			t.Fatalf("解析 VLESS 失败: %v", err)
 		}
-		if strings.Contains(config, "Nyx") || strings.Contains(config, "Tsubasa") {
-			t.Fatalf("[%s] Stash 配置不应出现 Nyx / Tsubasa，实际配置为:\n%s", name, config)
+		return append(nyxTsubasaTestNodes(t)[:1], vless)
+	}
+	for name, build := range map[string]func(string) (string, error){
+		"template": func(target string) (string, error) {
+			return BuildYAMLFromTemplateContent(nodes(), templateContent, target)
+		},
+		"default": func(target string) (string, error) { return BuildYAMLFromDefaultTemplate(nodes(), target) },
+	} {
+		want, err := build("clash-mihomo")
+		if err != nil {
+			t.Fatalf("[%s] clash-mihomo 生成失败: %v", name, err)
 		}
-		var cfg yamlTestConfig
-		if err := yaml.Unmarshal([]byte(config), &cfg); err != nil {
-			t.Fatalf("[%s] 生成的 YAML 不合法: %v", name, err)
+		got, err := build(TargetMihomoCopy)
+		if err != nil {
+			t.Fatalf("[%s] mihomo-copy 生成失败: %v", name, err)
 		}
-		if len(cfg.Proxies) != 1 || cfg.Proxies[0]["name"] != "SS Node" {
-			t.Fatalf("[%s] 期望只保留 SS 节点，实际 proxies: %v", name, cfg.Proxies)
+		if got != want {
+			t.Fatalf("[%s] mihomo-copy 应与 clash-mihomo 完全相同:\n--- clash-mihomo\n%s\n--- mihomo-copy\n%s", name, want, got)
 		}
+		if name == "template" && !strings.Contains(got, "servername: sni.example.com") {
+			t.Fatalf("[%s] 应按 clash-mihomo 方式输出 VLESS servername，实际:\n%s", name, got)
+		}
+	}
+
+	if _, err := BuildYAMLFromDefaultTemplate(nodes(), "loon"); err == nil {
+		t.Fatalf("不支持的 YAML 目标应报错")
 	}
 }
 
@@ -275,7 +324,7 @@ func TestClashYAMLImportKeepsTsubasaFlags(t *testing.T) {
 	if err != nil || len(nodes) != 2 {
 		t.Fatalf("解析 Clash YAML 失败: nodes=%d err=%v", len(nodes), err)
 	}
-	config, err := BuildYAMLFromDefaultTemplate(nodes, "clash-mihomo")
+	config, err := BuildYAMLFromDefaultTemplate(nodes, TargetMihomoCopy)
 	if err != nil {
 		t.Fatalf("生成配置失败: %v", err)
 	}

@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS config_policies (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT config_policies_target_check
-        CHECK (target IN ('clash-mihomo', 'stash', 'surge', 'sing-box'))
+        CHECK (target IN ('clash-mihomo', 'mihomo-copy', 'stash', 'surge', 'sing-box'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_config_policies_name ON config_policies(name);

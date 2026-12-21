@@ -16,6 +16,8 @@ func TestResolveConfigTarget(t *testing.T) {
 		{name: "默认 clash meta", want: "clash-mihomo"},
 		{name: "显式 clash", raw: "clash", want: "clash-mihomo"},
 		{name: "显式 clash-mihomo", raw: "clash-mihomo", want: "clash-mihomo"},
+		{name: "显式 mihomo-copy", raw: "mihomo-copy", want: "mihomo-copy"},
+		{name: "mihomo_copy 下划线写法", raw: "mihomo_copy", want: "mihomo-copy"},
 		{name: "显式 stash", raw: "stash", want: "stash"},
 		{name: "显式 surge", raw: "surge", want: "surge"},
 		{name: "显式 sing_box", raw: "sing_box", want: "sing-box"},

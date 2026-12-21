@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/ablate-ai/RuleFlow/database"
+	"github.com/ablate-ai/RuleFlow/internal/app"
 )
 
 // ConfigPolicyService 配置策略服务
@@ -40,7 +41,7 @@ func (s *ConfigPolicyService) Create(ctx context.Context, policy *database.Confi
 	}
 
 	// 验证目标类型
-	if policy.Target != "clash-mihomo" && policy.Target != "stash" && policy.Target != "surge" && policy.Target != "sing-box" {
+	if !isValidPolicyTarget(policy.Target) {
 		return fmt.Errorf("不支持的目标类型: %s", policy.Target)
 	}
 
@@ -75,7 +76,7 @@ func (s *ConfigPolicyService) Update(ctx context.Context, policy *database.Confi
 	}
 
 	// 验证目标类型
-	if policy.Target != "clash-mihomo" && policy.Target != "stash" && policy.Target != "surge" && policy.Target != "sing-box" {
+	if !isValidPolicyTarget(policy.Target) {
 		return fmt.Errorf("不支持的目标类型: %s", policy.Target)
 	}
 
@@ -144,8 +145,8 @@ func (s *ConfigPolicyService) ValidateConfig(policy *database.ConfigPolicy) erro
 	}
 
 	// 验证目标类型
-	if policy.Target != "clash-mihomo" && policy.Target != "stash" && policy.Target != "surge" && policy.Target != "sing-box" {
-		return fmt.Errorf("不支持的目标类型: %s (支持: clash-mihomo, stash, surge, sing-box)", policy.Target)
+	if !isValidPolicyTarget(policy.Target) {
+		return fmt.Errorf("不支持的目标类型: %s (支持: clash-mihomo, mihomo-copy, stash, surge, sing-box)", policy.Target)
 	}
 
 	return nil
@@ -401,4 +402,15 @@ func applySubscriptionFilter(nodes []database.Node, f *database.SubscriptionFilt
 		filtered = append(filtered, node)
 	}
 	return filtered
+}
+
+// isValidPolicyTarget 判断配置策略的目标类型是否受支持。
+// mihomo-copy 是 clash-mihomo 格式，额外保留 Nyx / Tsubasa 节点。
+func isValidPolicyTarget(target string) bool {
+	switch target {
+	case "clash-mihomo", app.TargetMihomoCopy, "stash", "surge", "sing-box":
+		return true
+	default:
+		return false
+	}
 }

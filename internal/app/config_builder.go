@@ -315,8 +315,9 @@ func adaptTemplateProxyGroups(raw interface{}, nodeNames []string) ([]interface{
 
 // BuildYAMLFromTemplateContent 从模板内容（字符串）构建 YAML 配置
 func BuildYAMLFromTemplateContent(nodes []*ProxyNode, templateContent string, target string) (string, error) {
-	if target != "clash-mihomo" && target != "stash" {
-		return "", fmt.Errorf("不支持的目标类型: %s (支持: clash-mihomo, stash)", target)
+	nodes, target, err := prepareYAMLTarget(nodes, target)
+	if err != nil {
+		return "", err
 	}
 
 	// 用 yaml.Node 解析，保留原始格式（含引号风格）
@@ -331,7 +332,7 @@ func BuildYAMLFromTemplateContent(nodes []*ProxyNode, templateContent string, ta
 
 	adaptConfigForTargetNode(mapping, target)
 
-	proxies, nodeNames := buildProxies(nodesForYAMLTarget(nodes, target))
+	proxies, nodeNames := buildProxies(nodes)
 	proxiesNode, err := yamlValueToNode(proxyPayloadForTarget(proxies, target))
 	if err != nil {
 		return "", fmt.Errorf("生成 proxies 失败: %w", err)
@@ -394,14 +395,15 @@ func BuildYAMLFromTemplateContent(nodes []*ProxyNode, templateContent string, ta
 	return string(yamlData), nil
 }
 func BuildYAMLFromDefaultTemplate(nodes []*ProxyNode, target string) (string, error) {
-	if target != "clash-mihomo" && target != "stash" {
-		return "", fmt.Errorf("不支持的目标类型: %s (支持: clash-mihomo, stash)", target)
+	nodes, target, err := prepareYAMLTarget(nodes, target)
+	if err != nil {
+		return "", err
 	}
 
 	cfg := map[string]interface{}{}
 	adaptConfigForTarget(cfg, target)
 
-	proxies, nodeNames := buildProxies(nodesForYAMLTarget(nodes, target))
+	proxies, nodeNames := buildProxies(nodes)
 	cfg["proxies"] = proxyPayloadForTarget(proxies, target)
 	cfg["proxy-groups"] = []Group{
 		{

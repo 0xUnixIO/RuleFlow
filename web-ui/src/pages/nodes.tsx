@@ -309,7 +309,7 @@ export default function NodesPage() {
             )}
             {(form.protocol === "nyx" || form.protocol === "tsubasa") && (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                只写进 clash-mihomo 配置；Stash、Surge、sing-box 生成时跳过。官方 mihomo 不认识这个类型，会拒绝加载整份配置。
+                只写进 mihomo-copy 目标（clash-mihomo 格式）；clash-mihomo、Stash、Surge、sing-box 生成时跳过。
               </p>
             )}
             <div className="space-y-2"><Label>配置 (JSON)</Label><Textarea value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" /></div>

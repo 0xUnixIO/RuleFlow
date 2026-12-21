@@ -1,14 +1,18 @@
 package app
 
+import "fmt"
+
 // Nyx 与 Tsubasa：
-// 生成 clash-mihomo 配置时照常输出（type: nyx / type: tsubasa）；
-// Stash、Surge、sing-box 不认识这两个类型，生成时跳过，模板分组中的引用随之清理。
+// 只在 mihomo-copy 目标中输出（type: nyx / type: tsubasa），其余格式与 clash-mihomo 完全相同；
+// clash-mihomo、Stash、Surge、sing-box 生成时跳过，模板分组中的引用随之清理。
 //
-// 注意：官方 mihomo 遇到不认识的代理类型会拒绝加载整份配置，
-// 所以含这两类节点的 clash-mihomo 配置不能给官方 mihomo 用。
+// 官方 mihomo 遇到不认识的代理类型会拒绝加载整份配置，所以不能写进 clash-mihomo。
 const (
 	ProtocolNyx     = "nyx"
 	ProtocolTsubasa = "tsubasa"
+
+	// TargetMihomoCopy 是 clash-mihomo 格式的目标，额外保留 Nyx / Tsubasa 节点。
+	TargetMihomoCopy = "mihomo-copy"
 )
 
 // isNyxOrTsubasa 判断协议是否为 Nyx / Tsubasa。
@@ -27,12 +31,17 @@ func withoutNyxTsubasaNodes(nodes []*ProxyNode) []*ProxyNode {
 	return kept
 }
 
-// nodesForYAMLTarget 返回目标客户端能用的节点：只有 clash-mihomo 保留 Nyx / Tsubasa。
-func nodesForYAMLTarget(nodes []*ProxyNode, target string) []*ProxyNode {
-	if target == "clash-mihomo" {
-		return nodes
+// prepareYAMLTarget 校验 YAML 目标，返回该目标能用的节点和实际采用的 YAML 格式。
+// mihomo-copy 按 clash-mihomo 格式生成，只是多保留 Nyx / Tsubasa 节点。
+func prepareYAMLTarget(nodes []*ProxyNode, target string) ([]*ProxyNode, string, error) {
+	switch target {
+	case "clash-mihomo", "stash":
+		return withoutNyxTsubasaNodes(nodes), target, nil
+	case TargetMihomoCopy:
+		return nodes, "clash-mihomo", nil
+	default:
+		return nil, "", fmt.Errorf("不支持的目标类型: %s (支持: clash-mihomo, %s, stash)", target, TargetMihomoCopy)
 	}
-	return withoutNyxTsubasaNodes(nodes)
 }
 
 // addNyxFields：Nyx 跑在真实 TLS 1.3 上，字段与 AnyTLS 相同（password、sni、alpn、client-fingerprint、skip-cert-verify）。

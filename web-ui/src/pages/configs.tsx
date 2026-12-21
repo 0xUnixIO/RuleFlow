@@ -18,6 +18,7 @@ import { Plus, Pencil, Trash2, Copy, RefreshCw, Loader2, Shield, Link2 } from "l
 
 const TARGETS = [
   { label: "Clash Mihomo", value: "clash-mihomo" },
+  { label: "Mihomo Copy（含 Nyx / Tsubasa）", value: "mihomo-copy" },
   { label: "Stash", value: "stash" },
   { label: "Surge", value: "surge" },
   { label: "Sing-Box", value: "sing-box" },

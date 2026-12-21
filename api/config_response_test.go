@@ -13,6 +13,7 @@ func TestConfigResponseMetaForTarget(t *testing.T) {
 		wantContentType string
 	}{
 		{target: "clash-mihomo", wantFilename: "clash-mihomo_config.yaml", wantContentType: "text/yaml; charset=utf-8"},
+		{target: "mihomo-copy", wantFilename: "mihomo-copy_config.yaml", wantContentType: "text/yaml; charset=utf-8"},
 		{target: "stash", wantFilename: "stash_config.yaml", wantContentType: "text/yaml; charset=utf-8"},
 		{target: "surge", wantFilename: "surge_config.conf", wantContentType: "text/plain; charset=utf-8"},
 		{target: "sing-box", wantFilename: "sing_box_config.json", wantContentType: "application/json; charset=utf-8"},

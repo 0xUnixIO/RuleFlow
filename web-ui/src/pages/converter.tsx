@@ -14,6 +14,7 @@ interface PublicTemplate { id: number; name: string; target: string; content?: s
 
 const TARGETS = [
   { label: "Clash Mihomo", value: "clash-mihomo" },
+  { label: "Mihomo Copy（含 Nyx / Tsubasa）", value: "mihomo-copy" },
   { label: "Stash", value: "stash" },
   { label: "Surge", value: "surge" },
   { label: "Sing-Box", value: "sing-box" },
@@ -34,7 +35,9 @@ export default function ConverterPage() {
     }).catch(() => {});
   }, []);
 
-  const filteredTemplates = templates.filter((t) => t.target === target);
+  // mihomo-copy 与 clash-mihomo 格式相同，共用 clash-mihomo 模板
+  const templateTarget = target === "mihomo-copy" ? "clash-mihomo" : target;
+  const filteredTemplates = templates.filter((t) => t.target === templateTarget);
   const selectedTemplate = filteredTemplates.find((t) => t.name === templateName);
   const templateId = selectedTemplate ? String(selectedTemplate.id) : "";
 
