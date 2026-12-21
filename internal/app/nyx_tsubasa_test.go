@@ -373,3 +373,74 @@ func sameYAMLMap(got, want map[string]interface{}) bool {
 	}
 	return true
 }
+
+// TOML 是 yaml 目标生成结果的转写：节点名与分组成员同出一份 YAML（含补上的国家 emoji），
+// TOML 表达不了的节点从节点表和分组里一并去掉，分组空了才退化成 DIRECT。
+func TestTOMLTranscodesYAMLResult(t *testing.T) {
+	nodes := []*ProxyNode{
+		{Protocol: "anytls", Name: "HK GIA LL", Server: "203.0.113.1", Port: 443,
+			Options: map[string]interface{}{"password": "pw", "sni": "hk.example.com", "skip-cert-verify": true}},
+		{Protocol: "ss", Name: "US AT&T 洛杉矶", Server: "203.0.113.2", Port: 8388,
+			Options: map[string]interface{}{"cipher": "2022-blake3-aes-128-gcm", "password": "cHc="}},
+		{Protocol: "ss", Name: "US 老 SS", Server: "203.0.113.3", Port: 8388,
+			Options: map[string]interface{}{"cipher": "aes-256-gcm", "password": "old"}},
+		{Protocol: "vless", Name: "JP VLESS", Server: "203.0.113.4", Port: 443,
+			Options: map[string]interface{}{"uuid": "11111111-1111-1111-1111-111111111111"}},
+		{Protocol: ProtocolTsubasa, Name: "大阪 Tsubasa", Server: "203.0.113.5", Port: 9000,
+			Options: map[string]interface{}{"password": "tk", "obfs": true, "fec": false, "paths": 3}},
+		{Protocol: ProtocolNyx, Name: "DediOne Nyx", Server: "203.0.113.6", Port: 8443,
+			Options: map[string]interface{}{"password": "nk", "sni": "nyx.example.com"}},
+	}
+	template := `proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [HK, JP, __NODES__]
+  - name: HK
+    type: url-test
+    proxies: [__NODES__]
+    filter: 🇭🇰
+  - name: JP
+    type: url-test
+    proxies: [__NODES__]
+    filter: JP VLESS
+proxies: []
+rules:
+  - DOMAIN-SUFFIX,example.com,HK
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy
+`
+	config, err := BuildTOMLFromTemplateContent(nodes, template)
+	if err != nil {
+		t.Fatalf("生成 TOML 配置失败: %v", err)
+	}
+	for _, want := range []string{
+		`name = "🇭🇰 HK GIA LL"`,
+		"type = \"anytls\"\npassword = \"pw\"\nsni = \"hk.example.com\"\ninsecure = true\n",
+		"name = \"🇺🇸 US AT&T 洛杉矶\"\nserver = \"203.0.113.2\"\nport = 8388\ntype = \"ss2022\"\nmethod = \"2022-blake3-aes-128-gcm\"\npassword = \"cHc=\"\n",
+		"type = \"tsubasa\"\npassword = \"tk\"\nfec = false\nharq = true\nobfs = true\npq = true\npaths = 3\n",
+		"name = \"DediOne Nyx\"\nserver = \"203.0.113.6\"\nport = 8443\ntype = \"nyx\"\npsk = \"nk\"\nsni = \"nyx.example.com\"\n",
+		`proxies = ["HK", "JP", "🇭🇰 HK GIA LL", "🇺🇸 US AT&T 洛杉矶", "🇯🇵 大阪 Tsubasa", "DediOne Nyx"]`,
+		`proxies = ["🇭🇰 HK GIA LL"]`,
+		"name = \"JP\"\nkind = \"url-test\"\nproxies = [\"DIRECT\"]",
+		`"DOMAIN-SUFFIX,example.com,HK"`,
+		`"MATCH,Proxy"`,
+	} {
+		if !strings.Contains(config, want) {
+			t.Fatalf("TOML 输出缺少 %q:\n%s", want, config)
+		}
+	}
+	for _, unwanted := range []string{"老 SS", "JP VLESS", "GEOIP"} {
+		if strings.Contains(config, unwanted) {
+			t.Fatalf("TOML 输出不应包含 %q:\n%s", unwanted, config)
+		}
+	}
+
+	def, err := BuildTOMLFromDefaultTemplate(nodes)
+	if err != nil {
+		t.Fatalf("生成默认 TOML 配置失败: %v", err)
+	}
+	if !strings.Contains(def, `proxies = ["🇭🇰 HK GIA LL", "🇺🇸 US AT&T 洛杉矶", "🇯🇵 大阪 Tsubasa", "DediOne Nyx"]`) ||
+		!strings.Contains(def, `"MATCH,🚀 节点选择"`) {
+		t.Fatalf("默认模板分组成员与节点名不一致:\n%s", def)
+	}
+}

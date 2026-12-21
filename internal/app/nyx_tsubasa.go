@@ -72,6 +72,9 @@ func addTsubasaFields(proxy *Proxy, opts map[string]interface{}) {
 	proxy.HARQ = optionalBool(opts, "harq")
 	proxy.PQ = optionalBool(opts, "pq")
 	proxy.Obfs = optionalBool(opts, "obfs")
+	if paths, ok := intOption(opts, "paths"); ok && paths > 0 {
+		proxy.Paths = paths
+	}
 }
 
 func optionalBool(opts map[string]interface{}, key string) *bool {

@@ -64,6 +64,8 @@ type Proxy struct {
 	HARQ *bool `yaml:"harq,omitempty"`
 	PQ   *bool `yaml:"pq,omitempty"`
 	Obfs *bool `yaml:"obfs,omitempty"`
+	// Paths：Tsubasa 多路径数，只在来源写明时输出
+	Paths int `yaml:"paths,omitempty"`
 }
 
 type WSOpts struct {

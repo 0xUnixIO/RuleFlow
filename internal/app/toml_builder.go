@@ -8,53 +8,43 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// BuildTOMLFromDefaultTemplate 使用默认规则生成 TOML v1 配置。
+// TOML 输出是 yaml 目标生成结果的转写：节点、分组、规则取自同一份 YAML，
+// 节点命名（补国家 emoji）、分组展开与过滤、规则剪枝都只在 YAML 阶段做一次，
+// 这里只做格式转换，并丢掉 TOML v1 表达不了的节点类型与规则类型。
+
+// BuildTOMLFromDefaultTemplate 用 yaml 目标的默认模板生成 TOML v1 配置。
 func BuildTOMLFromDefaultTemplate(nodes []*ProxyNode) (string, error) {
-	var proxyNames []string
-	var buf strings.Builder
-	buf.WriteString("version = 1\n")
-	buf.WriteString("name = \"RuleFlow\"\n")
-	buf.WriteString("mode = \"rule\"\n")
-	buf.WriteString("rules = [\n")
-	buf.WriteString("  \"IP-CIDR,127.0.0.0/8,DIRECT\",\n")
-	buf.WriteString("  \"IP-CIDR,10.0.0.0/8,DIRECT\",\n")
-	buf.WriteString("  \"IP-CIDR,192.168.0.0/16,DIRECT\",\n")
-	buf.WriteString("  \"DOMAIN-SUFFIX,cn,DIRECT\",\n")
-	buf.WriteString("  \"MATCH,Proxy\",\n")
-	buf.WriteString("]\n\n")
-
-	for _, n := range nodes {
-		if writeTOMLNode(&buf, n) {
-			proxyNames = append(proxyNames, n.Name)
-		}
+	yamlText, err := BuildYAMLFromDefaultTemplate(nodes, TargetYAML)
+	if err != nil {
+		return "", err
 	}
-	if len(proxyNames) == 0 {
-		proxyNames = append(proxyNames, "DIRECT")
-	} else {
-		proxyNames = append(proxyNames, "DIRECT")
-	}
-
-	writeTOMLGroup(&buf, "Proxy", "select", proxyNames, proxyNames[0])
-	return buf.String(), nil
+	return transcodeYAMLToTOML(yamlText)
 }
 
-// BuildTOMLFromTemplateContent 基于 YAML 模板展开分组和规则，并输出 TOML v1 配置。
+// BuildTOMLFromTemplateContent 用 YAML 模板（mihomo 格式）生成 TOML v1 配置。
 func BuildTOMLFromTemplateContent(nodes []*ProxyNode, templateContent string) (string, error) {
 	yamlText, err := BuildYAMLFromTemplateContent(nodes, templateContent, TargetYAML)
 	if err != nil {
 		return "", err
 	}
+	return transcodeYAMLToTOML(yamlText)
+}
 
-	var doc struct {
-		ProxyGroups []struct {
-			Name    string   `yaml:"name"`
-			Type    string   `yaml:"type"`
-			Proxies []string `yaml:"proxies"`
-		} `yaml:"proxy-groups"`
-		Rules []string `yaml:"rules"`
-	}
+type tomlSourceDoc struct {
+	Proxies     []Proxy `yaml:"proxies"`
+	ProxyGroups []struct {
+		Name    string   `yaml:"name"`
+		Type    string   `yaml:"type"`
+		Proxies []string `yaml:"proxies"`
+	} `yaml:"proxy-groups"`
+	Rules []string `yaml:"rules"`
+}
+
+// transcodeYAMLToTOML 把 yaml 目标的生成结果转写为 TOML v1。
+func transcodeYAMLToTOML(yamlText string) (string, error) {
+	var doc tomlSourceDoc
 	if err := yaml.Unmarshal([]byte(yamlText), &doc); err != nil {
-		return "", fmt.Errorf("解析模板分组与规则失败: %w", err)
+		return "", fmt.Errorf("解析生成结果失败: %w", err)
 	}
 
 	var buf strings.Builder
@@ -74,13 +64,13 @@ func BuildTOMLFromTemplateContent(nodes []*ProxyNode, templateContent string) (s
 	}
 	buf.WriteString("\n")
 
-	validNodes := make(map[string]bool)
-	for _, n := range nodes {
-		if writeTOMLNode(&buf, n) {
-			validNodes[n.Name] = true
+	validNodes := make(map[string]bool, len(doc.Proxies))
+	for i := range doc.Proxies {
+		if writeTOMLNode(&buf, &doc.Proxies[i]) {
+			validNodes[doc.Proxies[i].Name] = true
 		}
 	}
-	validGroups := make(map[string]bool)
+	validGroups := make(map[string]bool, len(doc.ProxyGroups))
 	for _, g := range doc.ProxyGroups {
 		if g.Name != "" {
 			validGroups[g.Name] = true
@@ -145,70 +135,43 @@ func writeTOMLGroup(buf *strings.Builder, name, kind string, proxies []string, s
 	fmt.Fprintf(buf, "selected = %s\n\n", strconv.Quote(selected))
 }
 
-func writeTOMLNode(buf *strings.Builder, n *ProxyNode) bool {
-	if n == nil || n.Name == "" || n.Server == "" || n.Port <= 0 {
+// writeTOMLNode 写出 TOML v1 支持的节点（tsubasa、nyx、anytls、ss2022），其余类型返回 false。
+func writeTOMLNode(buf *strings.Builder, p *Proxy) bool {
+	if p == nil || p.Name == "" || p.Server == "" || p.Port <= 0 || p.Password == "" {
 		return false
 	}
-	proto := strings.ToLower(strings.TrimSpace(n.Protocol))
 	var out strings.Builder
 	out.WriteString("[[nodes]]\n")
-	fmt.Fprintf(&out, "name = %s\n", strconv.Quote(n.Name))
-	fmt.Fprintf(&out, "server = %s\n", strconv.Quote(n.Server))
-	fmt.Fprintf(&out, "port = %d\n", n.Port)
+	fmt.Fprintf(&out, "name = %s\n", strconv.Quote(p.Name))
+	fmt.Fprintf(&out, "server = %s\n", strconv.Quote(p.Server))
+	fmt.Fprintf(&out, "port = %d\n", p.Port)
 
-	switch proto {
+	switch strings.ToLower(strings.TrimSpace(p.Type)) {
 	case ProtocolTsubasa:
-		pw, _ := n.Options["password"].(string)
-		if pw == "" {
-			return false
-		}
 		out.WriteString("type = \"tsubasa\"\n")
-		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(pw))
-		fmt.Fprintf(&out, "fec = %t\n", optBool(n.Options, "fec", true))
-		fmt.Fprintf(&out, "harq = %t\n", optBool(n.Options, "harq", true))
-		fmt.Fprintf(&out, "obfs = %t\n", optBool(n.Options, "obfs", false))
-		fmt.Fprintf(&out, "pq = %t\n", optBool(n.Options, "pq", true))
-		if paths := optInt(n.Options, "paths", 1); paths > 1 {
-			fmt.Fprintf(&out, "paths = %d\n", paths)
+		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(p.Password))
+		fmt.Fprintf(&out, "fec = %t\n", boolOr(p.FEC, true))
+		fmt.Fprintf(&out, "harq = %t\n", boolOr(p.HARQ, true))
+		fmt.Fprintf(&out, "obfs = %t\n", boolOr(p.Obfs, false))
+		fmt.Fprintf(&out, "pq = %t\n", boolOr(p.PQ, true))
+		if p.Paths > 1 {
+			fmt.Fprintf(&out, "paths = %d\n", p.Paths)
 		}
 	case ProtocolNyx:
-		pw, _ := n.Options["password"].(string)
-		if pw == "" {
-			return false
-		}
 		out.WriteString("type = \"nyx\"\n")
-		fmt.Fprintf(&out, "psk = %s\n", strconv.Quote(pw))
-		if sni, _ := n.Options["sni"].(string); sni != "" {
-			fmt.Fprintf(&out, "sni = %s\n", strconv.Quote(sni))
-		}
-		if insecure := optBool(n.Options, "skip-cert-verify", false) || optBool(n.Options, "insecure", false); insecure {
-			out.WriteString("insecure = true\n")
-		}
+		fmt.Fprintf(&out, "psk = %s\n", strconv.Quote(p.Password))
+		writeTOMLTLS(&out, p)
 	case "anytls":
-		pw, _ := n.Options["password"].(string)
-		if pw == "" {
-			return false
-		}
 		out.WriteString("type = \"anytls\"\n")
-		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(pw))
-		if sni, _ := n.Options["sni"].(string); sni != "" {
-			fmt.Fprintf(&out, "sni = %s\n", strconv.Quote(sni))
-		}
-		if insecure := optBool(n.Options, "skip-cert-verify", false) || optBool(n.Options, "insecure", false); insecure {
-			out.WriteString("insecure = true\n")
-		}
+		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(p.Password))
+		writeTOMLTLS(&out, p)
 	case "ss", "shadowsocks":
-		method, _ := n.Options["method"].(string)
-		if method == "" {
-			method, _ = n.Options["cipher"].(string)
-		}
-		pw, _ := n.Options["password"].(string)
-		if !strings.HasPrefix(method, "2022-") || pw == "" {
+		if !strings.HasPrefix(p.Cipher, "2022-") {
 			return false
 		}
 		out.WriteString("type = \"ss2022\"\n")
-		fmt.Fprintf(&out, "method = %s\n", strconv.Quote(method))
-		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(pw))
+		fmt.Fprintf(&out, "method = %s\n", strconv.Quote(p.Cipher))
+		fmt.Fprintf(&out, "password = %s\n", strconv.Quote(p.Password))
 	default:
 		return false
 	}
@@ -218,28 +181,22 @@ func writeTOMLNode(buf *strings.Builder, n *ProxyNode) bool {
 	return true
 }
 
-func optBool(opts map[string]interface{}, key string, def bool) bool {
-	if opts == nil {
-		return def
+func writeTOMLTLS(out *strings.Builder, p *Proxy) {
+	sni := p.SNI
+	if sni == "" {
+		sni = p.Servername
 	}
-	if v, ok := opts[key].(bool); ok {
-		return v
+	if sni != "" {
+		fmt.Fprintf(out, "sni = %s\n", strconv.Quote(sni))
 	}
-	return def
+	if p.SkipCertVerify {
+		out.WriteString("insecure = true\n")
+	}
 }
 
-func optInt(opts map[string]interface{}, key string, def int) int {
-	if opts == nil {
+func boolOr(v *bool, def bool) bool {
+	if v == nil {
 		return def
 	}
-	switch v := opts[key].(type) {
-	case int:
-		return v
-	case int64:
-		return int(v)
-	case float64:
-		return int(v)
-	default:
-		return def
-	}
+	return *v
 }
