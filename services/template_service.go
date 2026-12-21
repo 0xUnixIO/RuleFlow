@@ -13,8 +13,12 @@ func normalizeTemplateTarget(target string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(target))
 	normalized = strings.ReplaceAll(normalized, "_", "-")
 	switch normalized {
-	case "clash", "clash-meta", "clash-mihomo":
-		return "clash-mihomo", nil
+	case "clash", "clash-meta", "clash-mihomo", "mihomo":
+		return "mihomo", nil
+	case "mihomo-copy", "yaml":
+		return "yaml", nil
+	case "toml":
+		return "toml", nil
 	case "stash":
 		return "stash", nil
 	case "surge":

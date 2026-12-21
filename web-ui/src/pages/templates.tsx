@@ -18,13 +18,15 @@ import CodeEditor from "@/components/shared/code-editor";
 
 const BASE = "https://github.com/0xUnixIO/RuleFlow/blob/main/template";
 const TARGETS = [
-  { label: "Clash Mihomo", value: "clash-mihomo", example: `${BASE}/clash.yaml` },
-  { label: "Stash",        value: "stash",        example: `${BASE}/clash.yaml` },
-  { label: "Surge",        value: "surge",        example: `${BASE}/surge.conf` },
-  { label: "Sing-Box",     value: "sing-box",     example: `${BASE}/sing-box.json` },
+  { label: "Mihomo",   value: "mihomo",   example: `${BASE}/clash.yaml` },
+  { label: "YAML",     value: "yaml",     example: `${BASE}/clash.yaml` },
+  { label: "TOML",     value: "toml",     example: `${BASE}/clash.yaml` },
+  { label: "Stash",    value: "stash",    example: `${BASE}/clash.yaml` },
+  { label: "Surge",    value: "surge",    example: `${BASE}/surge.conf` },
+  { label: "Sing-Box", value: "sing-box", example: `${BASE}/sing-box.json` },
 ];
 
-const emptyForm = { name: "", description: "", content: "", target: "clash-mihomo", is_public: false, tags: "" };
+const emptyForm = { name: "", description: "", content: "", target: "mihomo", is_public: false, tags: "" };
 
 function editorLang(target: string): "yaml" | "json" | "json5" {
   return target === "sing-box" ? "json5" : "yaml";

@@ -89,8 +89,8 @@ func proxyPayloadForTarget(proxies []Proxy, target string) interface{} {
 		switch target {
 		case "stash":
 			adapted = append(adapted, flattenWireGuardProxyForStash(proxy))
-		case "clash-mihomo":
-			// Clash Mihomo VLESS 使用 servername 字段，Stash 使用 sni
+		case TargetMihomo:
+			// Mihomo VLESS 使用 servername 字段，Stash 使用 sni
 			if proxy.Type == "vless" && proxy.SNI != "" {
 				proxy.Servername = proxy.SNI
 				proxy.SNI = ""
@@ -161,7 +161,7 @@ func adaptProxyGroupsForTarget(groups []interface{}, target string) {
 				groupMap["benchmark-url"] = url
 				delete(groupMap, "url")
 			}
-		case "clash-mihomo":
+		case TargetMihomo:
 			if benchmarkURL, exists := groupMap["benchmark-url"]; exists {
 				groupMap["url"] = benchmarkURL
 				delete(groupMap, "benchmark-url")

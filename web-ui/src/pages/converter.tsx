@@ -13,8 +13,9 @@ import { Toaster } from "@/components/ui/sonner";
 interface PublicTemplate { id: number; name: string; target: string; content?: string; }
 
 const TARGETS = [
-  { label: "Clash Mihomo", value: "clash-mihomo" },
-  { label: "Mihomo Copy（含 Nyx / Tsubasa）", value: "mihomo-copy" },
+  { label: "Mihomo", value: "mihomo" },
+  { label: "YAML", value: "yaml" },
+  { label: "TOML", value: "toml" },
   { label: "Stash", value: "stash" },
   { label: "Surge", value: "surge" },
   { label: "Sing-Box", value: "sing-box" },
@@ -22,7 +23,7 @@ const TARGETS = [
 
 export default function ConverterPage() {
   const [subUrl, setSubUrl] = useState("");
-  const [target, setTarget] = useState("clash-mihomo");
+  const [target, setTarget] = useState("mihomo");
   const [templateName, setTemplateName] = useState("");
   const [templates, setTemplates] = useState<PublicTemplate[]>([]);
   const [templateContent, setTemplateContent] = useState("");
@@ -35,9 +36,10 @@ export default function ConverterPage() {
     }).catch(() => {});
   }, []);
 
-  // mihomo-copy 与 clash-mihomo 格式相同，共用 clash-mihomo 模板
-  const templateTarget = target === "mihomo-copy" ? "clash-mihomo" : target;
-  const filteredTemplates = templates.filter((t) => t.target === templateTarget);
+  // yaml 和 toml 与 mihomo 共用 mihomo 模板
+  // yaml / toml 模板内容同为 mihomo 格式的 YAML，这两个目标可共用 mihomo、yaml、toml 模板
+  const templateTargets = target === "yaml" || target === "toml" ? ["mihomo", "yaml", "toml"] : [target];
+  const filteredTemplates = templates.filter((t) => templateTargets.includes(t.target));
   const selectedTemplate = filteredTemplates.find((t) => t.name === templateName);
   const templateId = selectedTemplate ? String(selectedTemplate.id) : "";
 

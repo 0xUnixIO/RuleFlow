@@ -17,14 +17,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Pencil, Trash2, Copy, RefreshCw, Loader2, Shield, Link2 } from "lucide-react";
 
 const TARGETS = [
-  { label: "Clash Mihomo", value: "clash-mihomo" },
-  { label: "Mihomo Copy（含 Nyx / Tsubasa）", value: "mihomo-copy" },
+  { label: "Mihomo", value: "mihomo" },
+  { label: "YAML", value: "yaml" },
+  { label: "TOML", value: "toml" },
   { label: "Stash", value: "stash" },
   { label: "Surge", value: "surge" },
   { label: "Sing-Box", value: "sing-box" },
 ];
 
-const emptyForm = { name: "", description: "", target: "clash-mihomo", template_name: "", enabled: true, subscription_ids: [] as number[], node_ids: [] as number[] };
+const emptyForm = { name: "", description: "", target: "mihomo", template_name: "", enabled: true, subscription_ids: [] as number[], node_ids: [] as number[] };
 
 export default function ConfigsPage() {
   const qc = useQueryClient();

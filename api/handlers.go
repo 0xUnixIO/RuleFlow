@@ -1478,6 +1478,15 @@ func buildConfigContent(r *http.Request, proxyNodes []*app.ProxyNode, templateCo
 			return "", err
 		}
 		return replaceTemplateRuntimePlaceholders(r, configContent), nil
+	case app.TargetTOML:
+		if templateContent != "" {
+			return app.BuildTOMLFromTemplateContent(proxyNodes, replaceTemplateRuntimePlaceholders(r, templateContent))
+		}
+		configContent, err := app.BuildTOMLFromDefaultTemplate(proxyNodes)
+		if err != nil {
+			return "", err
+		}
+		return replaceTemplateRuntimePlaceholders(r, configContent), nil
 	default:
 		if templateContent != "" {
 			return app.BuildYAMLFromTemplateContent(proxyNodes, replaceTemplateRuntimePlaceholders(r, templateContent), target)
@@ -1518,12 +1527,14 @@ func configResponseMetaForTarget(target string) configResponseMeta {
 		return configResponseMeta{filename: "surge_config.conf", contentType: "text/plain; charset=utf-8"}
 	case "sing-box":
 		return configResponseMeta{filename: "sing_box_config.json", contentType: "application/json; charset=utf-8"}
-	case "clash-mihomo":
-		return configResponseMeta{filename: "clash-mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
-	case app.TargetMihomoCopy:
-		return configResponseMeta{filename: "mihomo-copy_config.yaml", contentType: "text/yaml; charset=utf-8"}
+	case app.TargetMihomo:
+		return configResponseMeta{filename: "mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
+	case app.TargetYAML:
+		return configResponseMeta{filename: "yaml_config.yaml", contentType: "text/yaml; charset=utf-8"}
+	case app.TargetTOML:
+		return configResponseMeta{filename: "config.toml", contentType: "application/toml; charset=utf-8"}
 	default:
-		return configResponseMeta{filename: "clash-mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
+		return configResponseMeta{filename: "mihomo_config.yaml", contentType: "text/yaml; charset=utf-8"}
 	}
 }
 
@@ -1533,17 +1544,19 @@ func resolveConfigTarget(rawTarget, fallback string) (string, error) {
 		candidate = fallback
 	}
 	if candidate == "" {
-		return "clash-mihomo", nil
+		return app.TargetMihomo, nil
 	}
 
 	normalized := strings.ToLower(strings.TrimSpace(candidate))
 	normalized = strings.ReplaceAll(normalized, "_", "-")
 
 	switch normalized {
-	case "clash", "clash-meta", "clash-mihomo":
-		return "clash-mihomo", nil
-	case app.TargetMihomoCopy:
-		return app.TargetMihomoCopy, nil
+	case "clash", "clash-meta", "clash-mihomo", app.TargetMihomo:
+		return app.TargetMihomo, nil
+	case "mihomo-copy", app.TargetYAML:
+		return app.TargetYAML, nil
+	case app.TargetTOML:
+		return app.TargetTOML, nil
 	case "stash":
 		return "stash", nil
 	case "surge":

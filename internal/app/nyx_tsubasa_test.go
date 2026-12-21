@@ -147,7 +147,7 @@ type yamlTestConfig struct {
 }
 
 func TestMihomoCopyOutputsNyxAndTsubasa(t *testing.T) {
-	config, err := BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, TargetMihomoCopy)
+	config, err := BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, TargetYAML)
 	if err != nil {
 		t.Fatalf("生成 mihomo-copy 配置失败: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestMihomoCopyOutputsNyxAndTsubasa(t *testing.T) {
 	}
 
 	// 默认模板同样输出
-	config, err = BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), TargetMihomoCopy)
+	config, err = BuildYAMLFromDefaultTemplate(nyxTsubasaTestNodes(t), TargetYAML)
 	if err != nil {
 		t.Fatalf("默认模板生成失败: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestMihomoCopyOutputsNyxAndTsubasa(t *testing.T) {
 
 // 官方 mihomo 与 Stash 不认识 nyx / tsubasa，遇到会拒绝整份配置，所以必须跳过。
 func TestClashMihomoAndStashSkipNyxAndTsubasa(t *testing.T) {
-	for _, target := range []string{"clash-mihomo", "stash"} {
+	for _, target := range []string{TargetMihomo, "stash"} {
 		builds := map[string]func() (string, error){
 			"template": func() (string, error) {
 				return BuildYAMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate, target)
@@ -244,11 +244,11 @@ rules:
 		},
 		"default": func(target string) (string, error) { return BuildYAMLFromDefaultTemplate(nodes(), target) },
 	} {
-		want, err := build("clash-mihomo")
+		want, err := build(TargetMihomo)
 		if err != nil {
-			t.Fatalf("[%s] clash-mihomo 生成失败: %v", name, err)
+			t.Fatalf("[%s] mihomo 生成失败: %v", name, err)
 		}
-		got, err := build(TargetMihomoCopy)
+		got, err := build(TargetYAML)
 		if err != nil {
 			t.Fatalf("[%s] mihomo-copy 生成失败: %v", name, err)
 		}
@@ -324,7 +324,7 @@ func TestClashYAMLImportKeepsTsubasaFlags(t *testing.T) {
 	if err != nil || len(nodes) != 2 {
 		t.Fatalf("解析 Clash YAML 失败: nodes=%d err=%v", len(nodes), err)
 	}
-	config, err := BuildYAMLFromDefaultTemplate(nodes, TargetMihomoCopy)
+	config, err := BuildYAMLFromDefaultTemplate(nodes, TargetYAML)
 	if err != nil {
 		t.Fatalf("生成配置失败: %v", err)
 	}
@@ -341,6 +341,24 @@ func TestClashYAMLImportKeepsTsubasaFlags(t *testing.T) {
 	}
 	if nyx["sni"] != "sni.example.com" || nyx["password"] != "pw" {
 		t.Fatalf("Nyx 字段未原样输出: %v", nyx)
+	}
+}
+
+func TestBuildTOMLFromTemplateContent(t *testing.T) {
+	config, err := BuildTOMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate)
+	if err != nil {
+		t.Fatalf("生成 TOML 配置失败: %v", err)
+	}
+	for _, want := range []string{
+		`version = 1`,
+		`type = "nyx"`,
+		`type = "tsubasa"`,
+		`[[groups]]`,
+		`"MATCH,Select"`,
+	} {
+		if !strings.Contains(config, want) {
+			t.Fatalf("TOML 输出缺少 %q:\n%s", want, config)
+		}
 	}
 }
 

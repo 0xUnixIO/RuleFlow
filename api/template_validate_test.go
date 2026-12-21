@@ -19,8 +19,11 @@ func TestResolveConfigTargetForTemplateValidation(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "clash", target: "clash", want: "clash-mihomo"},
-		{name: "clash-mihomo", target: "clash-mihomo", want: "clash-mihomo"},
+		{name: "clash", target: "clash", want: "mihomo"},
+		{name: "clash-mihomo", target: "clash-mihomo", want: "mihomo"},
+		{name: "mihomo", target: "mihomo", want: "mihomo"},
+		{name: "yaml", target: "yaml", want: "yaml"},
+		{name: "toml", target: "toml", want: "toml"},
 		{name: "stash", target: "stash", want: "stash"},
 		{name: "surge", target: "surge", want: "surge"},
 		{name: "sing_box", target: "sing_box", want: "sing-box"},
