@@ -544,63 +544,6 @@ func surgeProxyLine(node *ProxyNode, name string) string {
 		return nil
 	}
 	switch node.Protocol {
-	case "trojan":
-		password := strOpt("password")
-		sni := tlsSNI()
-		skipVerify := tlsInsecure()
-		parts := []string{
-			fmt.Sprintf("%s = trojan", name),
-			node.Server,
-			fmt.Sprintf("%d", node.Port),
-			fmt.Sprintf("password=%s", password),
-			fmt.Sprintf("sni=%s", sni),
-			fmt.Sprintf("skip-cert-verify=%v", skipVerify),
-		}
-		network := transportType()
-		if network == "ws" {
-			parts = append(parts, "ws=true")
-			if wsPath := transportPath(); wsPath != "" {
-				parts = append(parts, fmt.Sprintf("ws-path=%s", wsPath))
-			}
-			if wsHost := transportHost(); wsHost != "" {
-				parts = append(parts, fmt.Sprintf("ws-headers=Host:%s", wsHost))
-			}
-		}
-		return appendUnderlyingProxy(strings.Join(parts, ", "))
-
-	case "vmess":
-		uuid := strOpt("uuid")
-		security := strOpt("security")
-		if security == "" {
-			security = "auto"
-		}
-		tls := tlsEnabled()
-		sni := tlsSNI()
-		parts := []string{
-			fmt.Sprintf("%s = vmess", name),
-			node.Server,
-			fmt.Sprintf("%d", node.Port),
-			fmt.Sprintf("username=%s", uuid),
-			fmt.Sprintf("encrypt-method=%s", security),
-			fmt.Sprintf("tls=%v", tls),
-			fmt.Sprintf("sni=%s", sni),
-		}
-		if network := transportType(); network == "ws" {
-			parts = append(parts, "ws=true")
-			if path := transportPath(); path != "" {
-				parts = append(parts, fmt.Sprintf("ws-path=%s", path))
-			}
-			if host := transportHost(); host != "" {
-				parts = append(parts, fmt.Sprintf("ws-headers=Host:%s", host))
-			}
-		} else if network == "grpc" {
-			parts = append(parts, "grpc=true")
-			if serviceName := transportServiceName(); serviceName != "" {
-				parts = append(parts, fmt.Sprintf("grpc-service-name=%s", serviceName))
-			}
-		}
-		return appendUnderlyingProxy(strings.Join(parts, ", "))
-
 	case "vless":
 		uuid := strOpt("uuid")
 		tls := tlsEnabled()

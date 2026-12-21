@@ -1554,7 +1554,7 @@ func resolveConfigTarget(rawTarget, fallback string) (string, error) {
 func templateValidationNodes() []*app.ProxyNode {
 	return []*app.ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "示例节点",
 			Server:   "example.com",
 			Port:     443,

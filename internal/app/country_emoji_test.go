@@ -142,7 +142,7 @@ func TestEnsureNodeName(t *testing.T) {
 		node := &ProxyNode{
 			Name:     "Tokyo-Edge",
 			Server:   "1.1.1.1",
-			Protocol: "vmess",
+			Protocol: "vless",
 		}
 		if got := ensureNodeName(node, 0); got != "🇯🇵 Tokyo-Edge" {
 			t.Fatalf("ensureNodeName() = %q, want %q", got, "🇯🇵 Tokyo-Edge")
@@ -152,10 +152,10 @@ func TestEnsureNodeName(t *testing.T) {
 	t.Run("falls back to protocol index when name is empty", func(t *testing.T) {
 		node := &ProxyNode{
 			Server:   "1.1.1.1",
-			Protocol: "trojan",
+			Protocol: "anytls",
 		}
-		if got := ensureNodeName(node, 1); got != "TROJAN-2" {
-			t.Fatalf("ensureNodeName() = %q, want %q", got, "TROJAN-2")
+		if got := ensureNodeName(node, 1); got != "ANYTLS-2" {
+			t.Fatalf("ensureNodeName() = %q, want %q", got, "ANYTLS-2")
 		}
 	})
 }

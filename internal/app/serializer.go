@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -13,12 +12,8 @@ func SerializeNodeURL(name, protocol, server string, port int, config map[string
 	switch protocol {
 	case "ss":
 		return serializeSS(name, server, port, config)
-	case "trojan":
-		return serializeTrojan(name, server, port, config)
 	case "vless":
 		return serializeVLESS(name, server, port, config)
-	case "vmess":
-		return serializeVMess(name, server, port, config)
 	case "hysteria2":
 		return serializeHysteria2(name, server, port, config)
 	case "tuic":
@@ -40,21 +35,6 @@ func serializeSS(name, server string, port int, config map[string]interface{}) (
 	return fmt.Sprintf("ss://%s@%s:%d#%s", userInfo, server, port, url.PathEscape(name)), nil
 }
 
-func serializeTrojan(name, server string, port int, config map[string]interface{}) (string, error) {
-	password := configStr(config, "password")
-	if password == "" {
-		return "", fmt.Errorf("trojan 节点缺少 password")
-	}
-	q := url.Values{}
-	applyTLSParams(q, config)
-	applyTransportParams(q, config)
-	raw := fmt.Sprintf("trojan://%s@%s:%d", url.PathEscape(password), server, port)
-	if encoded := q.Encode(); encoded != "" {
-		raw += "?" + encoded
-	}
-	return raw + "#" + url.PathEscape(name), nil
-}
-
 func serializeVLESS(name, server string, port int, config map[string]interface{}) (string, error) {
 	uuid := configStr(config, "uuid")
 	if uuid == "" {
@@ -71,83 +51,6 @@ func serializeVLESS(name, server string, port int, config map[string]interface{}
 		raw += "?" + encoded
 	}
 	return raw + "#" + url.PathEscape(name), nil
-}
-
-func serializeVMess(name, server string, port int, config map[string]interface{}) (string, error) {
-	uuid := configStr(config, "uuid")
-	if uuid == "" {
-		return "", fmt.Errorf("vmess 节点缺少 uuid")
-	}
-	alterID := 0
-	if v, ok := config["alterID"]; ok {
-		switch n := v.(type) {
-		case float64:
-			alterID = int(n)
-		case int:
-			alterID = n
-		}
-	}
-
-	tlsStr := ""
-	sni := ""
-	if tls := configMap(config, "tls"); tls != nil {
-		if enabled, _ := tls["enabled"].(bool); enabled {
-			tlsStr = "tls"
-		}
-		sni = configStr(tls, "server_name")
-	}
-
-	network := "tcp"
-	path := ""
-	host := ""
-	serviceName := ""
-	if transport := configMap(config, "transport"); transport != nil {
-		if t := configStr(transport, "type"); t != "" {
-			network = t
-		}
-		path = configStr(transport, "path")
-		host = configStr(transport, "host")
-		serviceName = configStr(transport, "service_name")
-	}
-
-	type vmessJSON struct {
-		V           string `json:"v"`
-		PS          string `json:"ps"`
-		Add         string `json:"add"`
-		Port        int    `json:"port"`
-		ID          string `json:"id"`
-		Aid         int    `json:"aid"`
-		Net         string `json:"net"`
-		Type        string `json:"type"`
-		Host        string `json:"host"`
-		Path        string `json:"path"`
-		TLS         string `json:"tls"`
-		SNI         string `json:"sni"`
-		ServiceName string `json:"serviceName,omitempty"`
-	}
-
-	obj := vmessJSON{
-		V:           "2",
-		PS:          name,
-		Add:         server,
-		Port:        port,
-		ID:          uuid,
-		Aid:         alterID,
-		Net:         network,
-		Type:        "none",
-		Host:        host,
-		Path:        path,
-		TLS:         tlsStr,
-		SNI:         sni,
-		ServiceName: serviceName,
-	}
-
-	jsonBytes, err := json.Marshal(obj)
-	if err != nil {
-		return "", fmt.Errorf("序列化 vmess JSON 失败: %w", err)
-	}
-	encoded := base64.StdEncoding.EncodeToString(jsonBytes)
-	return "vmess://" + encoded, nil
 }
 
 func serializeHysteria2(name, server string, port int, config map[string]interface{}) (string, error) {

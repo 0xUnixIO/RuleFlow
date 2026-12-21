@@ -9,7 +9,7 @@ import (
 func TestBuildSingBoxFromTemplateContent(t *testing.T) {
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "US Node 1",
 			Server:   "us1.example.com",
 			Port:     443,
@@ -133,7 +133,7 @@ func TestBuildSingBoxSupportsFilterExpansion(t *testing.T) {
 }`
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "SG Node 1",
 			Server:   "sg1.example.com",
 			Port:     443,
@@ -143,7 +143,7 @@ func TestBuildSingBoxSupportsFilterExpansion(t *testing.T) {
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "v2 SG Node",
 			Server:   "sg2.example.com",
 			Port:     443,
@@ -202,76 +202,6 @@ func TestBuildSingBoxSupportsFilterExpansion(t *testing.T) {
 	}
 	if !foundSG || !foundAuto {
 		t.Fatalf("未找到期望的 SG/Auto 组，实际配置为:\n%s", config)
-	}
-}
-
-func TestBuildSingBoxTrojanWebSocket(t *testing.T) {
-	nodes := []*ProxyNode{
-		{
-			Protocol: "trojan",
-			Name:     "WS Node",
-			Server:   "ws.example.com",
-			Port:     443,
-			Options: map[string]interface{}{
-				"password": "password123",
-				"tls": map[string]interface{}{
-					"enabled":     true,
-					"server_name": "ws.example.com",
-				},
-				"transport": map[string]interface{}{
-					"type": "ws",
-					"path": "/ws",
-					"host": "edge.example.com",
-					"headers": map[string]interface{}{
-						"Host": "edge.example.com",
-					},
-				},
-			},
-		},
-	}
-
-	minimalTemplate := `{"outbounds": ["__OUTBOUNDS__", {"type": "direct", "tag": "DIRECT"}]}`
-	config, err := BuildSingBoxFromTemplateContent(nodes, minimalTemplate)
-	if err != nil {
-		t.Fatalf("生成 sing-box 配置失败: %v", err)
-	}
-
-	if !strings.Contains(config, "\"type\": \"ws\"") || !strings.Contains(config, "\"path\": \"/ws\"") {
-		t.Fatalf("期望生成 WebSocket transport，实际配置为:\n%s", config)
-	}
-	if strings.Contains(config, "\"host\": \"edge.example.com\"") {
-		t.Fatalf("期望 sing-box WebSocket transport 不输出 host 字段，实际配置为:\n%s", config)
-	}
-	var parsed map[string]interface{}
-	if err := json.Unmarshal([]byte(config), &parsed); err != nil {
-		t.Fatalf("解析生成配置失败: %v", err)
-	}
-
-	outbounds, ok := parsed["outbounds"].([]interface{})
-	if !ok {
-		t.Fatalf("期望 outbounds 为数组，实际配置为:\n%s", config)
-	}
-
-	var transport map[string]interface{}
-	for _, outboundRaw := range outbounds {
-		outbound, ok := outboundRaw.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		if outbound["tag"] == "WS Node" {
-			transport, _ = outbound["transport"].(map[string]interface{})
-			break
-		}
-	}
-	if transport == nil {
-		t.Fatalf("未找到 WS Node 的 transport，实际配置为:\n%s", config)
-	}
-	if _, exists := transport["host"]; exists {
-		t.Fatalf("期望 sing-box WebSocket transport 不包含 host 字段，实际配置为:\n%s", config)
-	}
-	headers, ok := transport["headers"].(map[string]interface{})
-	if !ok || headers["Host"] != "edge.example.com" {
-		t.Fatalf("期望 sing-box WebSocket transport 保留 Host header，实际配置为:\n%s", config)
 	}
 }
 

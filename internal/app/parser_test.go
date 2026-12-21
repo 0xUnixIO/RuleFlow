@@ -56,47 +56,6 @@ func TestDecodeSSBase64IgnoresFragment(t *testing.T) {
 	}
 }
 
-func TestParseTrojanNode(t *testing.T) {
-	tests := []struct {
-		name    string
-		url     string
-		wantErr bool
-	}{
-		{
-			name:    "标准 Trojan 链接",
-			url:     "trojan://password@example.com:443?security=tls&sni=example.com#TestNode",
-			wantErr: false,
-		},
-		{
-			name:    "带 skipCertVerify 的 Trojan 链接",
-			url:     "trojan://password@example.com?allowInsecure=1#InsecureNode",
-			wantErr: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseTrojanNode(tt.url)
-			if (err != nil) != tt.wantErr {
-				t.Errorf("parseTrojanNode() error = %v, wantErr %v", err, tt.wantErr)
-				return
-			}
-			if !tt.wantErr {
-				if got.Protocol != "trojan" {
-					t.Errorf("parseTrojanNode() Protocol = %v, want trojan", got.Protocol)
-				}
-				tlsObj, ok := got.Options["tls"].(map[string]interface{})
-				if !ok {
-					t.Fatalf("parseTrojanNode() 缺少 tls 对象，got=%#v", got.Options["tls"])
-				}
-				if enabled, _ := tlsObj["enabled"].(bool); !enabled {
-					t.Fatalf("parseTrojanNode() tls.enabled = %v, want true", tlsObj["enabled"])
-				}
-			}
-		})
-	}
-}
-
 func TestParseVLESSNode(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -478,16 +437,6 @@ func TestParseNodeURL(t *testing.T) {
 		check   func(*testing.T, *ProxyNode)
 	}{
 		{
-			name:    "Trojan",
-			url:     "trojan://pass@example.com#TrojanNode",
-			wantErr: false,
-			check: func(t *testing.T, n *ProxyNode) {
-				if n.Protocol != "trojan" {
-					t.Errorf("Expected protocol trojan, got %s", n.Protocol)
-				}
-			},
-		},
-		{
 			name:    "VLESS",
 			url:     "vless://uuid@example.com#VLESSNode",
 			wantErr: false,
@@ -551,8 +500,7 @@ func TestParseNodeURL(t *testing.T) {
 
 func TestParseSubscription(t *testing.T) {
 	// 混合协议订阅测试
-	mixedContent := `trojan://pass1@example.com#Trojan1
-vless://uuid@example.com#VLESS1
+	mixedContent := `vless://uuid@example.com#VLESS1
 anytls://secret@example.com:443/?sni=edge.example.com#AnyTLS1
 hysteria2://pass2@example.com#H2_1
 tuic://uuid:pass@example.com#TUIC1
@@ -563,8 +511,8 @@ tuic://uuid:pass@example.com#TUIC1
 		t.Fatalf("parseSubscription() error = %v", err)
 	}
 
-	if len(nodes) != 5 {
-		t.Errorf("parseSubscription() returned %d nodes, want 5", len(nodes))
+	if len(nodes) != 4 {
+		t.Errorf("parseSubscription() returned %d nodes, want 4", len(nodes))
 	}
 
 	protocols := make(map[string]bool)
@@ -572,7 +520,7 @@ tuic://uuid:pass@example.com#TUIC1
 		protocols[node.Protocol] = true
 	}
 
-	expectedProtocols := []string{"trojan", "vless", "anytls", "hysteria2", "tuic"}
+	expectedProtocols := []string{"vless", "anytls", "hysteria2", "tuic"}
 	for _, proto := range expectedProtocols {
 		if !protocols[proto] {
 			t.Errorf("parseSubscription() missing protocol %s", proto)

@@ -39,7 +39,7 @@ export default function NodesPage() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [importText, setImportText] = useState("");
-  const [form, setForm] = useState({ name: "", protocol: "trojan", server: "", port: 443, config: "{}", enabled: true, tags: "" });
+  const [form, setForm] = useState({ name: "", protocol: "vless", server: "", port: 443, config: "{}", enabled: true, tags: "" });
 
   const { data: nodes, isLoading } = useQuery({
     queryKey: ["nodes"],
@@ -121,7 +121,7 @@ export default function NodesPage() {
 
   function openCreate() {
     setEditId(null);
-    setForm({ name: "", protocol: "trojan", server: "", port: 443, config: "{}", enabled: true, tags: "" });
+    setForm({ name: "", protocol: "vless", server: "", port: 443, config: "{}", enabled: true, tags: "" });
     setDialogOpen(true);
   }
 
@@ -290,7 +290,7 @@ export default function NodesPage() {
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {["trojan", "vmess", "vless", "ss", "ssr", "wireguard", "tailscale", "hysteria", "hysteria2", "tuic"].map((p) => (
+                  {["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic"].map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>
@@ -327,7 +327,7 @@ export default function NodesPage() {
           <DialogHeader><DialogTitle>导入节点</DialogTitle></DialogHeader>
           <div className="space-y-2">
             <Label>粘贴分享链接（每行一条）</Label>
-            <Textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} placeholder="ss://...\nvmess://...\ntrojan://..." className="font-mono text-xs" />
+            <Textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} placeholder="ss://...\nvless://...\nanytls://..." className="font-mono text-xs" />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>

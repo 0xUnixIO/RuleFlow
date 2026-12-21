@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/url"
@@ -15,14 +14,12 @@ import (
 
 // 多协议 URL 匹配模式
 var (
-	trojanURLPattern    = regexp.MustCompile(`trojan://[^\s]+`)
-	vmessURLPattern     = regexp.MustCompile(`vmess://[a-zA-Z0-9_=]+`)
 	vlessURLPattern     = regexp.MustCompile(`vless://[^\s]+`)
 	ssURLPattern        = regexp.MustCompile(`ss://[^\s]+`)
 	anytlsURLPattern    = regexp.MustCompile(`anytls://[^\s]+`)
 	hysteria2URLPattern = regexp.MustCompile(`(?:hysteria2|hy2)://[^\s]+`)
 	tuicURLPattern      = regexp.MustCompile(`tuic://[^\s]+`)
-	allProtocolPattern  = regexp.MustCompile(`(trojan|vmess|vless|ss|anytls|hysteria2|hy2|tuic)://[^\s]+`)
+	allProtocolPattern  = regexp.MustCompile(`(vless|ss|anytls|hysteria2|hy2|tuic)://[^\s]+`)
 )
 
 var ansiEscapePattern = regexp.MustCompile(`\x1b\[[0-9;:]*[A-Za-z]`)
@@ -45,10 +42,6 @@ func parseNodeURL(nodeURL string) (*ProxyNode, error) {
 	}
 
 	switch u.Scheme {
-	case "trojan":
-		return parseTrojanNode(nodeURL)
-	case "vmess":
-		return parseVMessNode(nodeURL)
 	case "vless":
 		return parseVLESSNode(nodeURL)
 	case "ss":
@@ -118,87 +111,6 @@ func parseAnyTLSNode(nodeURL string) (*ProxyNode, error) {
 		Port:     port,
 		Options:  opts,
 	}, nil
-}
-
-// parseTrojanNode 解析 Trojan 节点
-func parseTrojanNode(nodeURL string) (*ProxyNode, error) {
-	nodeURL = strings.TrimSpace(nodeURL)
-	if !strings.HasPrefix(nodeURL, "trojan://") {
-		return nil, fmt.Errorf("无效的 Trojan 链接格式")
-	}
-
-	u, err := url.Parse(nodeURL)
-	if err != nil {
-		return nil, fmt.Errorf("解析 URL 失败: %w", err)
-	}
-
-	password := u.User.Username()
-	if password == "" {
-		return nil, fmt.Errorf("未找到密码")
-	}
-
-	server := u.Hostname()
-	port, _ := parsePortWithDefault(u.Port(), 443)
-
-	query := u.Query()
-	name := query.Get("name")
-	if name == "" {
-		name = query.Get("hash")
-	}
-	if name == "" {
-		name = decodeURLFragment(u)
-	}
-	if name == "" {
-		name = server
-	}
-
-	sni := query.Get("sni")
-	if sni == "" {
-		sni = server
-	}
-
-	skipCertVerify := queryBool(query, "allowInsecure")
-
-	opts := map[string]interface{}{
-		"password": password,
-		"tls":      buildTLSOptions(true, sni, skipCertVerify, parseALPN(query), ""),
-	}
-	if transport := parseTransportOptions(query); transport != nil {
-		opts["transport"] = transport
-	}
-
-	return &ProxyNode{
-		Protocol: "trojan",
-		Name:     name,
-		Server:   server,
-		Port:     port,
-		Options:  opts,
-	}, nil
-}
-
-// parseVMessNode 解析 VMess 节点
-func parseVMessNode(nodeURL string) (*ProxyNode, error) {
-	nodeURL = strings.TrimSpace(nodeURL)
-	if !strings.HasPrefix(nodeURL, "vmess://") {
-		return nil, fmt.Errorf("无效的 VMess 链接格式")
-	}
-
-	// 移除 vmess:// 前缀
-	base64Part := strings.TrimPrefix(nodeURL, "vmess://")
-
-	// 尝试直接解析为 JSON 格式
-	jsonStr, err := decodeVMessBase64(base64Part)
-	if err != nil {
-		return nil, fmt.Errorf("解码 VMess 配置失败: %w", err)
-	}
-
-	// 解析 JSON（简化版，实际应使用 json.Unmarshal）
-	config, err := parseVMessJSON(jsonStr)
-	if err != nil {
-		return nil, fmt.Errorf("解析 VMess JSON 失败: %w", err)
-	}
-
-	return config, nil
 }
 
 // parseVLESSNode 解析 VLESS 节点
@@ -495,28 +407,6 @@ func parseTransportOptions(query url.Values) map[string]interface{} {
 	return transport
 }
 
-func parseVMessTransportOptions(network, path, host, serviceName string) map[string]interface{} {
-	network = strings.TrimSpace(network)
-	if network == "" || network == "tcp" {
-		return nil
-	}
-
-	transport := map[string]interface{}{
-		"type": network,
-	}
-	if path != "" {
-		transport["path"] = path
-	}
-	if host != "" {
-		transport["host"] = host
-		transport["headers"] = map[string]string{"Host": host}
-	}
-	if serviceName != "" {
-		transport["service_name"] = serviceName
-	}
-	return transport
-}
-
 func parseALPN(query url.Values) []string {
 	return splitAndTrim(query.Get("alpn"))
 }
@@ -614,11 +504,6 @@ func decodeURLSafeBase64String(s string) (string, error) {
 	return string(decoded), nil
 }
 
-// decodeVMessBase64 解码 VMess Base64
-func decodeVMessBase64(s string) (string, error) {
-	return decodeURLSafeBase64String(s)
-}
-
 // decodeSSBase64 解码 Shadowsocks Base64
 func decodeSSBase64(s string) (string, error) {
 	// 移除可能存在的 fragment
@@ -627,70 +512,6 @@ func decodeSSBase64(s string) (string, error) {
 	}
 
 	return decodeURLSafeBase64String(s)
-}
-
-// parseVMessJSON 解析 VMess JSON 配置（简化版）
-func parseVMessJSON(jsonStr string) (*ProxyNode, error) {
-	type vmessConfig struct {
-		ID      string `json:"id"`
-		Add     string `json:"add"`
-		Port    int    `json:"port"`
-		PS      string `json:"ps"`
-		Aid     int    `json:"aid"`
-		Net     string `json:"net"`
-		TLS     string `json:"tls"`
-		SNI     string `json:"sni"`
-		Path    string `json:"path"`
-		Host    string `json:"host"`
-		ALPN    string `json:"alpn"`
-		Service string `json:"serviceName"`
-	}
-
-	var cfg vmessConfig
-	if err := json.Unmarshal([]byte(jsonStr), &cfg); err != nil {
-		return nil, fmt.Errorf("解析 VMess JSON 失败: %w", err)
-	}
-
-	if cfg.ID == "" {
-		return nil, fmt.Errorf("未找到 UUID")
-	}
-	if cfg.Add == "" {
-		return nil, fmt.Errorf("未找到服务器地址")
-	}
-
-	name := cfg.PS
-	if name == "" {
-		name = cfg.Add
-	}
-
-	network := cfg.Net
-	if network == "" {
-		network = "tcp"
-	}
-
-	tls := cfg.TLS == "tls" || cfg.TLS == "true"
-
-	opts := map[string]interface{}{
-		"uuid":    cfg.ID,
-		"alterID": cfg.Aid,
-	}
-	alpn := splitAndTrim(cfg.ALPN)
-	if tls {
-		opts["tls"] = buildTLSOptions(true, cfg.SNI, false, alpn, "")
-	} else {
-		opts["tls"] = false
-	}
-	if transport := parseVMessTransportOptions(cfg.Net, cfg.Path, cfg.Host, cfg.Service); transport != nil {
-		opts["transport"] = transport
-	}
-
-	return &ProxyNode{
-		Protocol: "vmess",
-		Name:     name,
-		Server:   cfg.Add,
-		Port:     cfg.Port,
-		Options:  opts,
-	}, nil
 }
 
 // extractJSONField 从 JSON 字符串中提取字段值（简化版）
@@ -751,63 +572,6 @@ func parseServerPart(serverPart string) (server string, port int, fragment strin
 	}
 
 	return server, port, fragment, nil
-}
-
-// parseTrojanURL 解析单个 Trojan URL（保留以向后兼容）。
-func parseTrojanURL(trojanURL string) (*TrojanNode, error) {
-	trojanURL = strings.TrimSpace(trojanURL)
-	if !strings.HasPrefix(trojanURL, "trojan://") {
-		return nil, fmt.Errorf("无效的 Trojan 链接格式")
-	}
-
-	u, err := url.Parse(trojanURL)
-	if err != nil {
-		return nil, fmt.Errorf("解析 URL 失败: %w", err)
-	}
-
-	password := u.User.Username()
-	if password == "" {
-		return nil, fmt.Errorf("未找到密码")
-	}
-
-	server := u.Hostname()
-	port := 443
-	if portStr := u.Port(); portStr != "" {
-		fmt.Sscanf(portStr, "%d", &port)
-	}
-
-	query := u.Query()
-	name := query.Get("name")
-	if name == "" {
-		name = query.Get("hash")
-	}
-	if name == "" && u.Fragment != "" {
-		raw := u.RawFragment
-		if raw == "" {
-			raw = u.Fragment
-		}
-		if decoded, err := url.QueryUnescape(raw); err == nil && decoded != "" {
-			name = decoded
-		} else {
-			name = u.Fragment
-		}
-	}
-	if name == "" {
-		name = server
-	}
-
-	sni := query.Get("sni")
-	if sni == "" {
-		sni = server
-	}
-
-	return &TrojanNode{
-		Name:     name,
-		Server:   server,
-		Port:     port,
-		Password: password,
-		SNI:      sni,
-	}, nil
 }
 
 // parseClashYAML 解析 Clash YAML 格式的订阅内容（含 proxies: 段）
@@ -871,7 +635,7 @@ func parseClashYAML(content string) ([]*ProxyNode, error) {
 
 func normalizeProxyProtocol(protocol string) (string, bool) {
 	switch strings.ToLower(strings.TrimSpace(protocol)) {
-	case "trojan", "vmess", "vless", "ss", "wireguard", "anytls", "hysteria2", "tuic":
+	case "vless", "ss", "wireguard", "anytls", "hysteria2", "tuic":
 		return strings.ToLower(strings.TrimSpace(protocol)), true
 	case "hy2":
 		return "hysteria2", true

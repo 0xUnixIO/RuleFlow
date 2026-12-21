@@ -60,8 +60,6 @@ const INTERVALS = [
 ];
 
 const PROTOCOLS = [
-  "trojan",
-  "vmess",
   "vless",
   "ss",
   "ssr",
@@ -72,8 +70,6 @@ const PROTOCOLS = [
 ];
 
 const PROTOCOL_COLORS: Record<string, string> = {
-  trojan: "bg-blue-500/20 text-blue-400",
-  vmess: "bg-violet-500/20 text-violet-400",
   vless: "bg-indigo-500/20 text-indigo-400",
   ss: "bg-emerald-500/20 text-emerald-400",
   ssr: "bg-teal-500/20 text-teal-400",

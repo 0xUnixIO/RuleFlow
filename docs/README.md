@@ -32,7 +32,7 @@
 
 ### 核心功能
 
-- **协议解析**：支持 Trojan、VMess、VLESS、Shadowsocks、Hysteria2、TUIC、AnyTLS 等主流协议
+- **协议解析**：支持 VLESS、Shadowsocks、Hysteria2、TUIC、AnyTLS 等主流协议
 - **配置生成**：支持 Clash Meta、Stash、Surge、Sing-Box 格式
 - **规则模板**：支持自定义 YAML/INI 模板和 `__NODES__` 占位符
 - **节点过滤**：支持按正则表达式过滤节点到代理组

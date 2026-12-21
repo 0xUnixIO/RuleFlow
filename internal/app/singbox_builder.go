@@ -89,30 +89,6 @@ func singBoxOutbound(node *ProxyNode, tag string) map[string]interface{} {
 	}
 
 	switch outboundType {
-	case "trojan":
-		if password, ok := stringOption(node.Options, "password"); ok {
-			outbound["password"] = password
-		}
-		outbound["tls"] = singBoxTLSObject(node.Options, node.Server, true)
-		if transport := singBoxTransportObject(node.Options); transport != nil {
-			outbound["transport"] = transport
-		}
-	case "vmess":
-		if uuid, ok := stringOption(node.Options, "uuid"); ok {
-			outbound["uuid"] = uuid
-		}
-		if security, ok := stringOption(node.Options, "security"); ok {
-			outbound["security"] = security
-		}
-		if alterID, ok := intOption(node.Options, "alterID"); ok {
-			outbound["alter_id"] = alterID
-		}
-		if tlsObj := singBoxTLSObject(node.Options, node.Server, false); tlsObj != nil {
-			outbound["tls"] = tlsObj
-		}
-		if transport := singBoxTransportObject(node.Options); transport != nil {
-			outbound["transport"] = transport
-		}
 	case "vless":
 		if uuid, ok := stringOption(node.Options, "uuid"); ok {
 			outbound["uuid"] = uuid

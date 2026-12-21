@@ -73,10 +73,10 @@ func TestAddVLESSFieldsFromNestedTLS(t *testing.T) {
 	}
 }
 
-func TestAddTrojanFieldsWithWebSocketOptions(t *testing.T) {
-	proxy := &Proxy{Name: "US WS", Type: "trojan", Server: "cdn.wwm.app", Port: 443, UDP: true}
+func TestAddVLESSFieldsWithWebSocketOptions(t *testing.T) {
+	proxy := &Proxy{Name: "US WS", Type: "vless", Server: "cdn.wwm.app", Port: 443, UDP: true}
 	opts := map[string]interface{}{
-		"password": "test-password",
+		"uuid": "test-uuid",
 		"tls": map[string]interface{}{
 			"enabled":     true,
 			"server_name": "cdn.wwm.app",
@@ -87,23 +87,23 @@ func TestAddTrojanFieldsWithWebSocketOptions(t *testing.T) {
 		},
 	}
 
-	addTrojanFields(proxy, opts)
+	addVLESSFields(proxy, opts)
 
 	if proxy.Network != "ws" {
-		t.Fatalf("期望 trojan network=ws，实际为 %q", proxy.Network)
+		t.Fatalf("期望 vless network=ws，实际为 %q", proxy.Network)
 	}
 	if proxy.WSOpts == nil {
-		t.Fatal("期望 trojan 生成 ws-opts，实际为 nil")
+		t.Fatal("期望 vless 生成 ws-opts，实际为 nil")
 	}
 	if proxy.WSOpts.Path != "/test-path" {
 		t.Fatalf("期望 ws path 为 /test-path，实际为 %q", proxy.WSOpts.Path)
 	}
 }
 
-func TestAddTrojanFieldsWithNestedTransportHost(t *testing.T) {
-	proxy := &Proxy{Name: "US WS", Type: "trojan", Server: "cdn.wwm.app", Port: 443, UDP: true}
+func TestAddVLESSFieldsWithNestedTransportHost(t *testing.T) {
+	proxy := &Proxy{Name: "US WS", Type: "vless", Server: "cdn.wwm.app", Port: 443, UDP: true}
 	opts := map[string]interface{}{
-		"password": "test-password",
+		"uuid": "test-uuid",
 		"tls": map[string]interface{}{
 			"enabled":     true,
 			"server_name": "cdn.wwm.app",
@@ -119,10 +119,10 @@ func TestAddTrojanFieldsWithNestedTransportHost(t *testing.T) {
 		},
 	}
 
-	addTrojanFields(proxy, opts)
+	addVLESSFields(proxy, opts)
 
 	if proxy.WSOpts == nil {
-		t.Fatal("期望 trojan 生成 ws-opts，实际为 nil")
+		t.Fatal("期望 vless 生成 ws-opts，实际为 nil")
 	}
 	if proxy.WSOpts.Headers["Host"] != "edge.example.com" {
 		t.Fatalf("期望 ws host 为 edge.example.com，实际为 %#v", proxy.WSOpts.Headers)
@@ -132,14 +132,14 @@ func TestAddTrojanFieldsWithNestedTransportHost(t *testing.T) {
 	}
 }
 
-func TestAddTrojanFieldsWithClashStyleWebSocketOptions(t *testing.T) {
-	proxy := &Proxy{Name: "JP WS", Type: "trojan", Server: "89.121189.xyz", Port: 443, UDP: true}
+func TestAddVLESSFieldsWithClashStyleWebSocketOptions(t *testing.T) {
+	proxy := &Proxy{Name: "JP WS", Type: "vless", Server: "89.121189.xyz", Port: 443, UDP: true}
 	opts := map[string]interface{}{
-		"password": "test-password",
-		"tls":      true,
-		"sni":      "89.121189.xyz",
-		"alpn":     []interface{}{"h3"},
-		"network":  "ws",
+		"uuid":    "test-uuid",
+		"tls":     true,
+		"sni":     "89.121189.xyz",
+		"alpn":    []interface{}{"h3"},
+		"network": "ws",
 		"ws-opts": map[string]interface{}{
 			"path": "/",
 			"headers": map[string]interface{}{
@@ -149,13 +149,13 @@ func TestAddTrojanFieldsWithClashStyleWebSocketOptions(t *testing.T) {
 		},
 	}
 
-	addTrojanFields(proxy, opts)
+	addVLESSFields(proxy, opts)
 
 	if proxy.Network != "ws" {
-		t.Fatalf("期望 trojan network=ws，实际为 %q", proxy.Network)
+		t.Fatalf("期望 vless network=ws，实际为 %q", proxy.Network)
 	}
 	if proxy.WSOpts == nil {
-		t.Fatal("期望 trojan 生成 ws-opts，实际为 nil")
+		t.Fatal("期望 vless 生成 ws-opts，实际为 nil")
 	}
 	if proxy.WSOpts.Path != "/" {
 		t.Fatalf("期望 ws path 为 /，实际为 %q", proxy.WSOpts.Path)

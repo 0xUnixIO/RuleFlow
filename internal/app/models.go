@@ -98,7 +98,7 @@ type Group struct {
 
 // ProxyNode 通用代理节点
 type ProxyNode struct {
-	Protocol    string                 // 协议类型: trojan, vmess, vless, ss, wireguard, anytls, hysteria2, tuic, tailscale
+	Protocol    string                 // 协议类型: vless, ss, wireguard, anytls, hysteria2, tuic, tailscale
 	Name        string                 // 节点名称
 	Server      string                 // 服务器地址
 	Port        int                    // 端口
@@ -107,24 +107,6 @@ type ProxyNode struct {
 }
 
 // 各协议的选项结构
-type TrojanOptions struct {
-	Password       string
-	SNI            string
-	SkipCertVerify bool
-}
-
-type VMessOptions struct {
-	UUID        string
-	AlterID     int
-	Security    string
-	Network     string
-	WSPath      string
-	TLS         bool
-	SNI         string
-	Alpn        []string
-	Fingerprint string
-}
-
 type VLESSOptions struct {
 	UUID        string
 	Flow        string
@@ -180,15 +162,6 @@ type TUICOptions struct {
 	SNI      string
 }
 
-// Trojan 节点信息（保留以向后兼容）
-type TrojanNode struct {
-	Name     string
-	Server   string
-	Port     int
-	Password string
-	SNI      string
-}
-
 var defaultRules = []string{
 	"DOMAIN-SUFFIX,local,DIRECT",
 	"IP-CIDR,127.0.0.0/8,DIRECT",
@@ -230,10 +203,6 @@ func buildProxies(nodes []*ProxyNode) ([]Proxy, []string) {
 
 		// 根据协议类型添加特定字段
 		switch node.Protocol {
-		case "trojan":
-			addTrojanFields(&proxy, node.Options)
-		case "vmess":
-			addVMessFields(&proxy, node.Options)
 		case "vless":
 			addVLESSFields(&proxy, node.Options)
 		case "ss":
@@ -254,33 +223,6 @@ func buildProxies(nodes []*ProxyNode) ([]Proxy, []string) {
 	return proxies, proxyNames
 }
 
-// buildProxiesFromTrojan 从 Trojan 节点构建代理配置（向后兼容）
-func buildProxiesFromTrojan(nodes []TrojanNode) ([]Proxy, []string) {
-	proxies := make([]Proxy, 0, len(nodes))
-	proxyNames := make([]string, 0, len(nodes))
-
-	for i, node := range nodes {
-		proxyName := fmt.Sprintf("Trojan-%d", i+1)
-		if node.Name != "" && node.Name != node.Server {
-			proxyName = node.Name
-		}
-
-		proxies = append(proxies, Proxy{
-			Name:           proxyName,
-			Type:           "trojan",
-			Server:         node.Server,
-			Port:           node.Port,
-			Password:       node.Password,
-			UDP:            true,
-			SNI:            node.SNI,
-			SkipCertVerify: true,
-		})
-		proxyNames = append(proxyNames, proxyName)
-	}
-
-	return proxies, proxyNames
-}
-
 // ensureNodeName 确保节点有名称，并自动在前面添加国家 emoji
 func ensureNodeName(node *ProxyNode, index int) string {
 	var name string
@@ -294,28 +236,6 @@ func ensureNodeName(node *ProxyNode, index int) string {
 }
 
 // 协议特定字段添加函数
-func addTrojanFields(proxy *Proxy, opts map[string]interface{}) {
-	if password, ok := opts["password"].(string); ok {
-		proxy.Password = password
-	}
-	applyTLSFields(proxy, opts)
-	applyTransportFields(proxy, opts)
-}
-
-func addVMessFields(proxy *Proxy, opts map[string]interface{}) {
-	if uuid, ok := opts["uuid"].(string); ok {
-		proxy.UUID = uuid
-	}
-	if alterID, ok := opts["alterID"].(int); ok {
-		proxy.AlterID = alterID
-	}
-	if security, ok := opts["security"].(string); ok {
-		proxy.Security = security
-	}
-	applyTLSFields(proxy, opts)
-	applyTransportFields(proxy, opts)
-}
-
 func addVLESSFields(proxy *Proxy, opts map[string]interface{}) {
 	if uuid, ok := opts["uuid"].(string); ok {
 		proxy.UUID = uuid

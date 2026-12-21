@@ -149,8 +149,6 @@ func (s *NodeService) GetNodesByProtocol(ctx context.Context, protocol string) (
 // isValidProtocol 验证协议类型是否有效
 func isValidProtocol(protocol string) bool {
 	validProtocols := map[string]bool{
-		"trojan":    true,
-		"vmess":     true,
 		"vless":     true,
 		"ss":        true,
 		"wireguard": true,

@@ -18,7 +18,7 @@ rules: []
 `
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "SG Node 1",
 			Server:   "sg1.example.com",
 			Port:     443,
@@ -28,7 +28,7 @@ rules: []
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "v2 SG Node",
 			Server:   "sg2.example.com",
 			Port:     443,
@@ -81,7 +81,7 @@ rules: []
 
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "us.hnl.qqpw",
 			Server:   "us.example.com",
 			Port:     443,
@@ -118,7 +118,7 @@ rules:
 
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "US Node 1",
 			Server:   "us1.example.com",
 			Port:     443,

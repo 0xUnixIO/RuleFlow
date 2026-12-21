@@ -19,7 +19,7 @@ curl -fsSL https://raw.githubusercontent.com/0xUnixIO/RuleFlow/main/install.sh |
 
 ## ✨ 功能
 
-- **多协议** — Trojan、VMess、VLESS、Shadowsocks、Hysteria2、TUIC v5、WireGuard、Tailscale（Surge / sing-box）
+- **多协议** — VLESS、Shadowsocks、AnyTLS、Hysteria2、TUIC v5、WireGuard、Tailscale（Surge / sing-box）
 - **多客户端** — Clash Meta、Stash、Surge、Sing-Box
 - **规则模板** — YAML/INI 模板，支持节点过滤、分组、链式代理
 - **可视化控制台** — Web 管理界面，管理订阅、节点、模板、策略

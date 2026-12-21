@@ -45,7 +45,7 @@ __NODES__
 func TestBuildSurgeFromTemplateContentAddsUnderlyingProxy(t *testing.T) {
 	nodes := []*ProxyNode{
 		{
-			Protocol:    "trojan",
+			Protocol:    "anytls",
 			Name:        "US Node 1",
 			Server:      "us1.example.com",
 			Port:        443,
@@ -80,7 +80,7 @@ Proxy = select, __NODES__
 func TestBuildSurgeFromTemplateContentAppliesGroupDialerProxyRule(t *testing.T) {
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "SG Relay",
 			Server:   "sg.example.com",
 			Port:     443,
@@ -90,7 +90,7 @@ func TestBuildSurgeFromTemplateContentAppliesGroupDialerProxyRule(t *testing.T) 
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "US Node 1",
 			Server:   "us1.example.com",
 			Port:     443,
@@ -100,7 +100,7 @@ func TestBuildSurgeFromTemplateContentAppliesGroupDialerProxyRule(t *testing.T) 
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "HK Node 1",
 			Server:   "hk1.example.com",
 			Port:     443,
@@ -126,10 +126,10 @@ US = select, __NODES__, policy-regex-filter=US|美国, dialer-proxy=SG|新加坡
 		t.Fatalf("生成 Surge 配置失败: %v", err)
 	}
 
-	if !strings.Contains(config, "🇺🇸 US Node 1 = trojan, us1.example.com, 443, password=us-password, sni=us1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
+	if !strings.Contains(config, "🇺🇸 US Node 1 = anytls, us1.example.com, 443, password=us-password, sni=us1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
 		t.Fatalf("期望 US 节点带 underlying-proxy，实际配置为:\n%s", config)
 	}
-	if strings.Contains(config, "🇭🇰 HK Node 1 = trojan, hk1.example.com, 443, password=hk-password, sni=hk1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
+	if strings.Contains(config, "🇭🇰 HK Node 1 = anytls, hk1.example.com, 443, password=hk-password, sni=hk1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
 		t.Fatalf("HK 节点不应匹配 US 规则，实际配置为:\n%s", config)
 	}
 	if strings.Contains(config, "dialer-proxy=") {
@@ -143,7 +143,7 @@ US = select, __NODES__, policy-regex-filter=US|美国, dialer-proxy=SG|新加坡
 func TestBuildSurgeFromTemplateContentAppliesDialerProxyToExplicitNodeMembers(t *testing.T) {
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "SG Relay",
 			Server:   "sg.example.com",
 			Port:     443,
@@ -153,7 +153,7 @@ func TestBuildSurgeFromTemplateContentAppliesDialerProxyToExplicitNodeMembers(t 
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "us.lax.dmit",
 			Server:   "us1.example.com",
 			Port:     443,
@@ -163,7 +163,7 @@ func TestBuildSurgeFromTemplateContentAppliesDialerProxyToExplicitNodeMembers(t 
 			},
 		},
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "us.hnl.qqpw",
 			Server:   "us2.example.com",
 			Port:     443,
@@ -189,10 +189,10 @@ __NODES__
 		t.Fatalf("生成 Surge 配置失败: %v", err)
 	}
 
-	if !strings.Contains(config, "🇺🇸 us.lax.dmit = trojan, us1.example.com, 443, password=us-password, sni=us1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
+	if !strings.Contains(config, "🇺🇸 us.lax.dmit = anytls, us1.example.com, 443, password=us-password, sni=us1.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
 		t.Fatalf("期望显式节点 us.lax.dmit 带 underlying-proxy，实际配置为:\n%s", config)
 	}
-	if !strings.Contains(config, "🇺🇸 us.hnl.qqpw = trojan, us2.example.com, 443, password=us2-password, sni=us2.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
+	if !strings.Contains(config, "🇺🇸 us.hnl.qqpw = anytls, us2.example.com, 443, password=us2-password, sni=us2.example.com, skip-cert-verify=false, underlying-proxy=🇸🇬 SG Relay") {
 		t.Fatalf("期望显式节点 us.hnl.qqpw 带 underlying-proxy，实际配置为:\n%s", config)
 	}
 	if strings.Contains(config, "dialer-proxy=") {
@@ -205,9 +205,9 @@ __NODES__
 
 func TestBuildSurgeFromTemplateContentExcludeFilter(t *testing.T) {
 	nodes := []*ProxyNode{
-		{Protocol: "trojan", Name: "SG IPLC 1", Server: "sg-iplc.example.com", Port: 443, Options: map[string]interface{}{"password": "p1", "sni": "sg.example.com"}},
-		{Protocol: "trojan", Name: "SG BGP 1", Server: "sg-bgp.example.com", Port: 443, Options: map[string]interface{}{"password": "p2", "sni": "sg.example.com"}},
-		{Protocol: "trojan", Name: "SG 普通 1", Server: "sg.example.com", Port: 443, Options: map[string]interface{}{"password": "p3", "sni": "sg.example.com"}},
+		{Protocol: "anytls", Name: "SG IPLC 1", Server: "sg-iplc.example.com", Port: 443, Options: map[string]interface{}{"password": "p1", "sni": "sg.example.com"}},
+		{Protocol: "anytls", Name: "SG BGP 1", Server: "sg-bgp.example.com", Port: 443, Options: map[string]interface{}{"password": "p2", "sni": "sg.example.com"}},
+		{Protocol: "anytls", Name: "SG 普通 1", Server: "sg.example.com", Port: 443, Options: map[string]interface{}{"password": "p3", "sni": "sg.example.com"}},
 	}
 
 	templateContent := `[Proxy]
@@ -306,8 +306,8 @@ Proxy = select, __NODES__
 
 func TestBuildSurgeFromTemplateContentPolicyRegexFilterWithSpaces(t *testing.T) {
 	nodes := []*ProxyNode{
-		{Name: "HK A", Server: "hk-a.example.com", Port: 443, Protocol: "trojan", Options: map[string]interface{}{"password": "a", "sni": "hk-a.example.com"}},
-		{Name: "SG A", Server: "sg-a.example.com", Port: 443, Protocol: "trojan", Options: map[string]interface{}{"password": "b", "sni": "sg-a.example.com"}},
+		{Name: "HK A", Server: "hk-a.example.com", Port: 443, Protocol: "anytls", Options: map[string]interface{}{"password": "a", "sni": "hk-a.example.com"}},
+		{Name: "SG A", Server: "sg-a.example.com", Port: 443, Protocol: "anytls", Options: map[string]interface{}{"password": "b", "sni": "sg-a.example.com"}},
 	}
 
 	templateContent := `[General]
@@ -343,8 +343,8 @@ HK = url-test, __NODES__, url = http://www.gstatic.com/generate_204, interval = 
 
 func TestBuildSurgeFromTemplateContentPolicyRegexFilterSupportsLookahead(t *testing.T) {
 	nodes := []*ProxyNode{
-		{Name: "SG v1", Server: "sg-v1.example.com", Port: 443, Protocol: "trojan", Options: map[string]interface{}{"password": "a", "sni": "sg-v1.example.com"}},
-		{Name: "SG v2", Server: "sg-v2.example.com", Port: 443, Protocol: "trojan", Options: map[string]interface{}{"password": "b", "sni": "sg-v2.example.com"}},
+		{Name: "SG v1", Server: "sg-v1.example.com", Port: 443, Protocol: "anytls", Options: map[string]interface{}{"password": "a", "sni": "sg-v1.example.com"}},
+		{Name: "SG v2", Server: "sg-v2.example.com", Port: 443, Protocol: "anytls", Options: map[string]interface{}{"password": "b", "sni": "sg-v2.example.com"}},
 	}
 
 	templateContent := `[General]
@@ -372,7 +372,7 @@ SG = select, __NODES__, policy-regex-filter=^((?!v2).)*$
 func TestBuildSurgePrunesRulesForMissingPolicy(t *testing.T) {
 	nodes := []*ProxyNode{
 		{
-			Protocol: "trojan",
+			Protocol: "anytls",
 			Name:     "US Node 1",
 			Server:   "us1.example.com",
 			Port:     443,
@@ -532,100 +532,6 @@ func TestSurgeProxyLinePrefersExplicitUnderlyingProxyOption(t *testing.T) {
 	line := surgeProxyLine(node, "HK Node 1")
 	if !strings.Contains(line, "underlying-proxy=SG Relay") {
 		t.Fatalf("期望优先使用 ProxyNode.DialerProxy，实际行为为: %s", line)
-	}
-}
-
-func TestSurgeProxyLineSupportsTrojanWebSocket(t *testing.T) {
-	node := &ProxyNode{
-		Protocol: "trojan",
-		Name:     "us.lax.dmit",
-		Server:   "cdn.wwm.app",
-		Port:     443,
-		Options: map[string]interface{}{
-			"password": "d85ec159-128e-4903-bf8e-b4313c3631c0",
-			"tls": map[string]interface{}{
-				"enabled":     true,
-				"server_name": "cdn.wwm.app",
-			},
-			"transport": map[string]interface{}{
-				"type": "ws",
-				"path": "/d85ec159-128e-4903-bf8e-b4313c3631c0",
-			},
-		},
-	}
-
-	line := surgeProxyLine(node, "🇺🇸 us.lax.dmit")
-	if !strings.Contains(line, "ws=true") {
-		t.Fatalf("期望 trojan ws 节点输出 ws=true，实际为: %s", line)
-	}
-	if !strings.Contains(line, "ws-path=/d85ec159-128e-4903-bf8e-b4313c3631c0") {
-		t.Fatalf("期望 trojan ws 节点输出 ws-path，实际为: %s", line)
-	}
-}
-
-func TestSurgeProxyLineSupportsNestedTransportAndTLS(t *testing.T) {
-	node := &ProxyNode{
-		Protocol: "trojan",
-		Name:     "us.lax.dmit",
-		Server:   "cdn.wwm.app",
-		Port:     443,
-		Options: map[string]interface{}{
-			"password": "d85ec159-128e-4903-bf8e-b4313c3631c0",
-			"tls": map[string]interface{}{
-				"enabled":     true,
-				"server_name": "cdn.wwm.app",
-			},
-			"transport": map[string]interface{}{
-				"type": "ws",
-				"path": "/d85ec159-128e-4903-bf8e-b4313c3631c0",
-				"host": "edge.example.com",
-				"headers": map[string]interface{}{
-					"Host": "edge.example.com",
-				},
-			},
-		},
-	}
-
-	line := surgeProxyLine(node, "🇺🇸 us.lax.dmit")
-	if !strings.Contains(line, "ws=true") || !strings.Contains(line, "ws-path=/d85ec159-128e-4903-bf8e-b4313c3631c0") {
-		t.Fatalf("期望输出 ws 参数，实际为: %s", line)
-	}
-	if !strings.Contains(line, "ws-headers=Host:edge.example.com") {
-		t.Fatalf("期望输出 ws host，实际为: %s", line)
-	}
-}
-
-func TestSurgeProxyLineSupportsClashStyleTrojanWebSocket(t *testing.T) {
-	node := &ProxyNode{
-		Protocol: "trojan",
-		Name:     "NIO-沪日-JP-trojan",
-		Server:   "89.121189.xyz",
-		Port:     443,
-		Options: map[string]interface{}{
-			"password": "HYqoQNlRC0ewOZ6SSb0jIw",
-			"tls":      true,
-			"sni":      "89.121189.xyz",
-			"alpn":     []interface{}{"h3"},
-			"network":  "ws",
-			"ws-opts": map[string]interface{}{
-				"path": "/",
-				"headers": map[string]interface{}{
-					"Host":       "89.121189.xyz",
-					"User-Agent": "Mozilla/5.0",
-				},
-			},
-		},
-	}
-
-	line := surgeProxyLine(node, "🇯🇵 NIO-沪日-JP-trojan")
-	if !strings.Contains(line, "ws=true") {
-		t.Fatalf("期望输出 ws=true，实际为: %s", line)
-	}
-	if !strings.Contains(line, "ws-path=/") {
-		t.Fatalf("期望输出 ws-path=/，实际为: %s", line)
-	}
-	if !strings.Contains(line, "ws-headers=Host:89.121189.xyz") {
-		t.Fatalf("期望输出 ws Host，实际为: %s", line)
 	}
 }
 

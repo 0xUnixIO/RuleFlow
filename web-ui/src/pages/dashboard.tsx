@@ -67,8 +67,6 @@ function subscriptionHealth(
 }
 
 const PROTOCOL_COLORS: Record<string, string> = {
-  trojan: "bg-blue-500",
-  vmess: "bg-violet-500",
   vless: "bg-indigo-500",
   ss: "bg-emerald-500",
   ssr: "bg-teal-500",
