@@ -10,7 +10,16 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { CloudUpload, Play, Plug, Loader2, ShieldCheck, RefreshCw, RotateCcw, Terminal, Trash2 } from "lucide-react";
 import type { BackupSettings, R2Object, SqlResult } from "@/types";
@@ -188,11 +197,11 @@ export default function BackupPage() {
                   onClick={handleTest}
                   disabled={testing || !merged.r2_account_id}
                 >
-                  {testing ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Plug className="size-3.5 mr-1.5" />}
+                  {testing ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Plug data-icon="inline-start" />}
                   测试连接
                 </Button>
                 <Button size="sm" onClick={() => saveMut.mutate()} disabled={saveMut.isPending}>
-                  {saveMut.isPending && <Loader2 className="size-3.5 mr-1.5 animate-spin" />}
+                  {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
                   保存配置
                 </Button>
               </div>
@@ -215,8 +224,8 @@ export default function BackupPage() {
           </p>
           <Button onClick={() => triggerMut.mutate()} disabled={triggerMut.isPending}>
             {triggerMut.isPending
-              ? <Loader2 className="size-4 mr-2 animate-spin" />
-              : <Play className="size-4 mr-2" />}
+              ? <Loader2 className="animate-spin" data-icon="inline-start" />
+              : <Play data-icon="inline-start" />}
             {triggerMut.isPending ? "备份中…" : "立即备份"}
           </Button>
         </CardContent>
@@ -233,7 +242,7 @@ export default function BackupPage() {
               onClick={() => refetchR2()}
               disabled={loadingR2}
             >
-              {loadingR2 ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="size-3.5 mr-1.5" />}
+              {loadingR2 ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
               刷新
             </Button>
           </div>
@@ -269,10 +278,10 @@ export default function BackupPage() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="text-xs h-7"
+                       
                         onClick={() => setRestoreTarget(obj.key)}
                       >
-                        <RotateCcw className="size-3 mr-1" />
+                        <RotateCcw data-icon="inline-start" />
                         恢复
                       </Button>
                     </TableCell>
@@ -306,11 +315,11 @@ export default function BackupPage() {
           </div>
           <div className="flex gap-2">
             <Button onClick={handleSql} disabled={sqlRunning || !sql.trim()} size="sm">
-              {sqlRunning ? <Loader2 className="size-3.5 mr-1.5 animate-spin" /> : <Play className="size-3.5 mr-1.5" />}
+              {sqlRunning ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Play data-icon="inline-start" />}
               执行
             </Button>
             <Button variant="outline" size="sm" onClick={() => { setSql(""); setSqlResult(null); }}>
-              <Trash2 className="size-3.5 mr-1.5" /> 清空
+              <Trash2 data-icon="inline-start" /> 清空
             </Button>
           </div>
           {sqlResult && (
@@ -344,31 +353,29 @@ export default function BackupPage() {
       </Card>
 
       {/* 恢复确认弹窗 */}
-      <Dialog open={!!restoreTarget} onOpenChange={(open) => !open && setRestoreTarget(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>确认恢复数据库？</DialogTitle>
-          </DialogHeader>
-          <div className="text-sm text-muted-foreground space-y-2">
-            <p>即将从以下备份恢复数据库：</p>
-            <p className="font-mono text-xs bg-muted rounded px-2 py-1.5 break-all">{restoreTarget}</p>
-            <p className="text-destructive font-medium">
-              ⚠️ 此操作将清空当前所有数据并替换为备份内容，不可撤销。
-            </p>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRestoreTarget(null)}>取消</Button>
-            <Button
+      <AlertDialog open={!!restoreTarget} onOpenChange={(open) => !open && setRestoreTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>确认恢复数据库？</AlertDialogTitle>
+            <AlertDialogDescription render={<div className="space-y-2" />}>
+              <p>即将从以下备份恢复数据库：</p>
+              <p className="font-mono text-xs bg-muted rounded px-2 py-1.5 break-all">{restoreTarget}</p>
+              <p className="text-destructive font-medium">此操作将清空当前所有数据并替换为备份内容，不可撤销。</p>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={restoreMut.isPending}>取消</AlertDialogCancel>
+            <AlertDialogAction
               variant="destructive"
               onClick={() => restoreTarget && restoreMut.mutate(restoreTarget)}
               disabled={restoreMut.isPending}
             >
-              {restoreMut.isPending && <Loader2 className="size-4 mr-2 animate-spin" />}
+              {restoreMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
               确认恢复
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

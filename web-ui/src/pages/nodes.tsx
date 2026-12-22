@@ -4,7 +4,7 @@ import { get, post, put, del, patch } from "@/lib/api";
 import type { Node, NodeStats } from "@/types";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +13,8 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
+import type { SelectOption } from "@/lib/options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Plus, Trash2, Pencil, Upload, Copy, Loader2, Server, CheckSquare, XSquare } from "lucide-react";
@@ -29,6 +31,14 @@ function timeAgo(d: string | null) {
 }
 
 const TAILSCALE_CONFIG_TEMPLATE = JSON.stringify({ "auth-key": "", "dns-server": "", "test-url": "" }, null, 2);
+
+const NODE_PROTOCOLS = ["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic", "nyx", "tsubasa"];
+
+const ENABLED_FILTER_ITEMS: SelectOption[] = [
+  { value: null, label: "全部状态" },
+  { value: "true", label: "已启用" },
+  { value: "false", label: "已禁用" },
+];
 
 export default function NodesPage() {
   const qc = useQueryClient();
@@ -72,6 +82,20 @@ export default function NodesPage() {
     if (!nodes) return [];
     return [...new Set(nodes.filter((n) => n.source_id !== null).map((n) => n.source_name))].sort();
   }, [nodes]);
+
+  const protocolSelectOptions: SelectOption[] = useMemo(
+    () => [{ value: null, label: "全部协议" }, ...protocols.map((p) => ({ value: p, label: p }))],
+    [protocols],
+  );
+
+  const sourceSelectOptions: SelectOption[] = useMemo(
+    () => [
+      { value: null, label: "全部来源" },
+      { value: "manual", label: "手动添加" },
+      ...sources.map((s) => ({ value: s, label: s })),
+    ],
+    [sources],
+  );
 
   const saveMut = useMutation({
     mutationFn: (data: Record<string, unknown>) =>
@@ -146,7 +170,12 @@ export default function NodesPage() {
   }
 
   function toggleSelect(id: number) {
-    setSelected((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   }
 
   function toggleAll() {
@@ -172,15 +201,15 @@ export default function NodesPage() {
           <p className="text-sm text-muted-foreground">管理代理节点</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload className="size-4 mr-1.5" /> 导入</Button>
-          <Button size="sm" onClick={openCreate}><Plus className="size-4 mr-1.5" /> 新建</Button>
+          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload data-icon="inline-start" /> 导入</Button>
+          <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
         </div>
       </div>
 
       {/* Stats bar */}
       {stats && (
         <div className="flex flex-wrap gap-3">
-          <Badge variant="outline"><Server className="size-3 mr-1" /> {stats.total} 个</Badge>
+          <Badge variant="outline"><Server data-icon="inline-start" /> {stats.total} 个</Badge>
           <Badge variant="default">{stats.enabled} 已启用</Badge>
           <Badge variant="secondary">{stats.disabled} 已禁用</Badge>
           {Object.entries(stats.by_protocol || {}).slice(0, 6).map(([p, c]) => (
@@ -192,27 +221,22 @@ export default function NodesPage() {
       {/* Filters */}
       <div className="flex flex-wrap gap-3">
         <Input placeholder="搜索…" className="w-48" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
-        <Select value={filter.protocol} onValueChange={(v) => setFilter((f) => ({ ...f, protocol: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-36"><SelectValue placeholder="协议" /></SelectTrigger>
+        <Select items={protocolSelectOptions} value={filter.protocol || null} onValueChange={(v) => setFilter((f) => ({ ...f, protocol: v ?? "" }))}>
+          <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部协议</SelectItem>
-            {protocols.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+            {protocolSelectOptions.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filter.enabled || "all"} onValueChange={(v) => setFilter((f) => ({ ...f, enabled: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-32"><SelectValue placeholder="状态" /></SelectTrigger>
+        <Select items={ENABLED_FILTER_ITEMS} value={filter.enabled || null} onValueChange={(v) => setFilter((f) => ({ ...f, enabled: v ?? "" }))}>
+          <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部</SelectItem>
-            <SelectItem value="true">已启用</SelectItem>
-            <SelectItem value="false">已禁用</SelectItem>
+            {ENABLED_FILTER_ITEMS.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filter.source || "all"} onValueChange={(v) => setFilter((f) => ({ ...f, source: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-40"><SelectValue placeholder="来源" /></SelectTrigger>
+        <Select items={sourceSelectOptions} value={filter.source || null} onValueChange={(v) => setFilter((f) => ({ ...f, source: v ?? "" }))}>
+          <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部来源</SelectItem>
-            <SelectItem value="manual">手动添加</SelectItem>
-            {sources.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+            {sourceSelectOptions.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -222,10 +246,10 @@ export default function NodesPage() {
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground">已选 {selected.size} 个</span>
           <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "enable", ids: [...selected] })}>
-            <CheckSquare className="size-4 mr-1" /> 启用
+            <CheckSquare data-icon="inline-start" /> 启用
           </Button>
           <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "disable", ids: [...selected] })}>
-            <XSquare className="size-4 mr-1" /> 禁用
+            <XSquare data-icon="inline-start" /> 禁用
           </Button>
         </div>
       )}
@@ -257,9 +281,9 @@ export default function NodesPage() {
                   <TableCell className="text-sm text-muted-foreground">{timeAgo(node.last_synced_at)}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => copyShareUrl(node.id)}><Copy className="size-3" /></Button>
-                      <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => openEdit(node)}><Pencil className="size-3" /></Button>
-                      <Button variant="ghost" size="sm" className="h-7 px-2 text-destructive" onClick={() => setDeleteId(node.id)}><Trash2 className="size-3" /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="复制分享链接" onClick={() => copyShareUrl(node.id)}><Copy /></Button>
+                      <Button variant="ghost" size="icon-sm" aria-label="编辑" onClick={() => openEdit(node)}><Pencil /></Button>
+                      <Button variant="ghost" size="icon-sm" className="text-destructive hover:text-destructive" aria-label="删除" onClick={() => setDeleteId(node.id)}><Trash2 /></Button>
                     </div>
                   </TableCell>
                 </TableRow>
@@ -282,15 +306,15 @@ export default function NodesPage() {
               <Label>协议</Label>
               <Select
                 value={form.protocol}
-                onValueChange={(v) => setForm((f) => ({
+                onValueChange={(v) => v && setForm((f) => ({
                   ...f,
                   protocol: v,
                   config: v === "tailscale" && f.config.trim() === "{}" ? TAILSCALE_CONFIG_TEMPLATE : f.config,
                 }))}
               >
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic", "nyx", "tsubasa"].map((p) => (
+                  {NODE_PROTOCOLS.map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>
@@ -298,7 +322,7 @@ export default function NodesPage() {
             </div>
             {form.protocol === "tailscale" ? (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 sing-box 中生成，Clash / Stash 会跳过。
+                Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 Sing-Box 中生成，Mihomo / Stash 会跳过。
                 配置项：auth-key（留空则交互式登录）、control-url、hostname、dns-server、test-url（仅 http://）、section-name（Surge 段名，默认节点名）、accept-routes（sing-box，默认 true）。
               </p>
             ) : (
@@ -309,7 +333,7 @@ export default function NodesPage() {
             )}
             {(form.protocol === "nyx" || form.protocol === "tsubasa") && (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                只写进 yaml / toml 目标；Mihomo、Stash、Surge、sing-box 生成时跳过。
+                只写进 YAML / TOML 目标；Mihomo、Stash、Surge、Sing-Box 生成时跳过。
               </p>
             )}
             <div className="space-y-2"><Label>配置 (JSON)</Label><Textarea value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" /></div>
@@ -319,7 +343,7 @@ export default function NodesPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={handleSave} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="size-4 mr-1.5 animate-spin" />}
+              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
               {editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
@@ -337,23 +361,19 @@ export default function NodesPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>
             <Button onClick={() => importMut.mutate(importText)} disabled={importMut.isPending || !importText.trim()}>
-              {importMut.isPending && <Loader2 className="size-4 mr-1.5 animate-spin" />} 导入
+              {importMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />} 导入
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirmation */}
-      <Dialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>删除节点</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">此操作不可撤销。</p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteId(null)}>取消</Button>
-            <Button variant="destructive" onClick={() => deleteId && deleteMut.mutate(deleteId)} disabled={deleteMut.isPending}>删除</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteId !== null}
+        title="删除节点"
+        pending={deleteMut.isPending}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
+      />
     </div>
   );
 }

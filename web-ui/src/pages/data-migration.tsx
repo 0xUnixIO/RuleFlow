@@ -60,7 +60,7 @@ export default function DataMigrationPage() {
         <CardHeader><CardTitle className="text-base">导出数据</CardTitle></CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">将所有数据下载为 JSON 文件。</p>
-          <Button onClick={handleExport}><Download className="size-4 mr-1.5" /> 导出</Button>
+          <Button onClick={handleExport}><Download data-icon="inline-start" /> 导出</Button>
         </CardContent>
       </Card>
 
@@ -81,9 +81,9 @@ export default function DataMigrationPage() {
           </div>
           <div className="flex gap-2">
             <Button onClick={handleSql} disabled={sqlRunning || !sql.trim()}>
-              {sqlRunning ? <Loader2 className="size-4 mr-1.5 animate-spin" /> : <Play className="size-4 mr-1.5" />} 执行
+              {sqlRunning ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <Play data-icon="inline-start" />} 执行
             </Button>
-            <Button variant="outline" onClick={() => { setSql(""); setSqlResult(null); }}><Trash2 className="size-4 mr-1.5" /> 清空</Button>
+            <Button variant="outline" onClick={() => { setSql(""); setSqlResult(null); }}><Trash2 data-icon="inline-start" /> 清空</Button>
           </div>
           {sqlResult && (
             <div className="space-y-2">

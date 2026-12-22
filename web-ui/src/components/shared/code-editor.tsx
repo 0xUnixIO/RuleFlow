@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { EditorState, Compartment } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
@@ -31,9 +31,9 @@ function getLangExtension(lang?: string) {
 export default function CodeEditor({ value, onChange, language, placeholder, className }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const langCompartment = useRef(new Compartment());
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  const [langCompartment] = useState(() => new Compartment());
+  // 编辑器只创建一次，通过 effect event 始终调用最新的 onChange
+  const emitChange = useEffectEvent((doc: string) => onChange(doc));
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -50,11 +50,11 @@ export default function CodeEditor({ value, onChange, language, placeholder, cla
         indentOnInput(),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         oneDark,
-        langCompartment.current.of(getLangExtension(language)),
+        langCompartment.of(getLangExtension(language)),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
-            onChangeRef.current(update.state.doc.toString());
+            emitChange(update.state.doc.toString());
           }
         }),
         placeholder ? EditorView.contentAttributes.of({ "data-placeholder": placeholder }) : [],
@@ -90,9 +90,9 @@ export default function CodeEditor({ value, onChange, language, placeholder, cla
     const view = viewRef.current;
     if (!view) return;
     view.dispatch({
-      effects: langCompartment.current.reconfigure(getLangExtension(language)),
+      effects: langCompartment.reconfigure(getLangExtension(language)),
     });
-  }, [language]);
+  }, [language, langCompartment]);
 
   // Outer div takes layout space (flex-1, h-80, etc.)
   // Inner div uses absolute positioning to get exact pixel dimensions

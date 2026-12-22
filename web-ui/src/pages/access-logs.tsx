@@ -10,6 +10,19 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { RefreshCw } from "lucide-react";
+import type { SelectOption } from "@/lib/options";
+
+const SUCCESS_ITEMS: SelectOption[] = [
+  { value: null, label: "全部状态" },
+  { value: "true", label: "成功" },
+  { value: "false", label: "失败" },
+];
+
+const CACHE_ITEMS: SelectOption[] = [
+  { value: null, label: "全部 Cache" },
+  { value: "true", label: "Cache 命中" },
+  { value: "false", label: "Cache 未命中" },
+];
 
 function formatTime(d: string) {
   return new Date(d).toLocaleString("zh-CN", { hour12: false });
@@ -19,6 +32,10 @@ export default function AccessLogsPage() {
   const [filters, setFilters] = useState({ policy_id: "", success: "", cache_hit: "", keyword: "" });
 
   const { data: policies } = useQuery({ queryKey: ["configPolicies"], queryFn: () => get<ConfigPolicy[]>("/api/config-policies") });
+  const policyItems: SelectOption[] = [
+    { value: null, label: "全部策略" },
+    ...(policies ?? []).map((p) => ({ value: String(p.id), label: p.name })),
+  ];
 
   const queryParams = new URLSearchParams();
   if (filters.policy_id) queryParams.set("policy_id", filters.policy_id);
@@ -39,31 +56,26 @@ export default function AccessLogsPage() {
           <h1 className="font-heading text-2xl font-bold tracking-tight">访问日志</h1>
           <p className="text-sm text-muted-foreground">配置访问历史记录</p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()}><RefreshCw className="size-4 mr-1.5" /> 刷新</Button>
+        <Button variant="outline" size="sm" onClick={() => refetch()}><RefreshCw data-icon="inline-start" /> 刷新</Button>
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <Select value={filters.policy_id || "all"} onValueChange={(v) => setFilters((f) => ({ ...f, policy_id: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-44"><SelectValue placeholder="策略" /></SelectTrigger>
+        <Select items={policyItems} value={filters.policy_id || null} onValueChange={(v) => setFilters((f) => ({ ...f, policy_id: v ?? "" }))}>
+          <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部策略</SelectItem>
-            {policies?.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
+            {policyItems.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filters.success || "all"} onValueChange={(v) => setFilters((f) => ({ ...f, success: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-32"><SelectValue placeholder="状态" /></SelectTrigger>
+        <Select items={SUCCESS_ITEMS} value={filters.success || null} onValueChange={(v) => setFilters((f) => ({ ...f, success: v ?? "" }))}>
+          <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部</SelectItem>
-            <SelectItem value="true">成功</SelectItem>
-            <SelectItem value="false">失败</SelectItem>
+            {SUCCESS_ITEMS.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filters.cache_hit || "all"} onValueChange={(v) => setFilters((f) => ({ ...f, cache_hit: v === "all" ? "" : v }))}>
-          <SelectTrigger className="w-32"><SelectValue placeholder="Cache" /></SelectTrigger>
+        <Select items={CACHE_ITEMS} value={filters.cache_hit || null} onValueChange={(v) => setFilters((f) => ({ ...f, cache_hit: v ?? "" }))}>
+          <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部</SelectItem>
-            <SelectItem value="true">Cache 命中</SelectItem>
-            <SelectItem value="false">Cache 未命中</SelectItem>
+            {CACHE_ITEMS.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
         <Input placeholder="搜索…" className="w-48" value={filters.keyword} onChange={(e) => setFilters((f) => ({ ...f, keyword: e.target.value }))} />

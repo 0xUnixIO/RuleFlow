@@ -14,6 +14,8 @@ import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ExpiryInfo } from "@/components/shared/expiry-info";
 import {
   Plus,
   RefreshCw,
@@ -41,7 +44,6 @@ import {
   ChevronDown,
   Filter,
   Rss,
-  CalendarClock,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -224,43 +226,6 @@ function TrafficBar({ sub }: { sub: Subscription }) {
           style={{ width: `${pct}%` }}
         />
       </div>
-    </div>
-  );
-}
-
-function ExpiryInfo({ sub }: { sub: Subscription }) {
-  if (!sub.userinfo?.expire) return null;
-
-  const expireDate = new Date(sub.userinfo.expire * 1000);
-  const now = Date.now();
-  const diffMs = expireDate.getTime() - now;
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-  const dateStr = expireDate.toLocaleDateString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-
-  const expired = diffDays <= 0;
-  const soon = !expired && diffDays <= 7;
-
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-1.5 text-xs",
-        expired
-          ? "font-medium text-red-400"
-          : soon
-            ? "text-orange-400"
-            : "text-muted-foreground",
-      )}
-    >
-      <CalendarClock className="size-3 shrink-0" />
-      <span>
-        {expired
-          ? `已过期 (${dateStr})`
-          : `${dateStr}，剩余 ${diffDays} 天`}
-      </span>
     </div>
   );
 }
@@ -651,9 +616,10 @@ export default function SubscriptionsPage() {
                 <div className="space-y-1.5">
                   <Label>刷新间隔</Label>
                   <Select
+                    items={INTERVALS}
                     value={String(form.refresh_interval)}
                     onValueChange={(v) =>
-                      updateField("refresh_interval", Number(v))
+                      v && updateField("refresh_interval", Number(v))
                     }
                   >
                     <SelectTrigger className="w-full">
@@ -674,12 +640,8 @@ export default function SubscriptionsPage() {
             <Separator />
 
             {/* Filter Rules (collapsible) */}
-            <div>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 text-sm font-medium text-foreground"
-                onClick={() => setFiltersOpen((v) => !v)}
-              >
+            <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
+              <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm font-medium text-foreground">
                 <Filter className="size-3.5 text-muted-foreground" />
                 过滤规则
                 <ChevronDown
@@ -688,9 +650,9 @@ export default function SubscriptionsPage() {
                     filtersOpen && "rotate-180",
                   )}
                 />
-              </button>
+              </CollapsibleTrigger>
 
-              {filtersOpen && (
+              <CollapsibleContent>
                 <div className="mt-3 space-y-4 rounded-lg border bg-muted/30 p-3">
                   {/* Exclude Keywords */}
                   <div className="space-y-1.5">
@@ -736,16 +698,16 @@ export default function SubscriptionsPage() {
                         const checked =
                           form.filter_rules.include_protocols.includes(proto);
                         return (
-                          <label
+                          <Label
                             key={proto}
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors hover:bg-muted"
+                            className="rounded-md px-2 py-1.5 text-xs font-normal transition-colors hover:bg-muted"
                           >
                             <Checkbox
                               checked={checked}
                               onCheckedChange={() => toggleProtocol(proto)}
                             />
-                            <span className="select-none">{proto}</span>
-                          </label>
+                            {proto}
+                          </Label>
                         );
                       })}
                     </div>
@@ -754,8 +716,8 @@ export default function SubscriptionsPage() {
                     </p>
                   </div>
                 </div>
-              )}
-            </div>
+              </CollapsibleContent>
+            </Collapsible>
 
             <Separator />
 
@@ -807,42 +769,19 @@ export default function SubscriptionsPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Delete Confirmation Dialog                                          */}
       {/* ------------------------------------------------------------------ */}
-      <Dialog
+      <ConfirmDeleteDialog
         open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>删除订阅</DialogTitle>
-            <DialogDescription>
-              确定要删除{" "}
-              <span className="font-semibold text-foreground">
-                {deleteTarget?.name}
-              </span>{" "}
-              吗？此操作不可撤销，所有关联节点也将被移除。
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
-              取消
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() =>
-                deleteTarget && deleteMutation.mutate(deleteTarget.id)
-              }
-              disabled={deleteMutation.isPending}
-            >
-              {deleteMutation.isPending && (
-                <Loader2 className="size-3.5 animate-spin" />
-              )}
-              删除
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        title="删除订阅"
+        description={
+          <>
+            确定要删除 <span className="font-semibold text-foreground">{deleteTarget?.name}</span>{" "}
+            吗？此操作不可撤销，所有关联节点也将被移除。
+          </>
+        }
+        pending={deleteMutation.isPending}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
+      />
     </div>
   );
 }

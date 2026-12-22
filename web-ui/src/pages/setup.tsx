@@ -3,7 +3,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Eye, EyeOff, AlertCircle, Shuffle } from "lucide-react";
+import { AlertCircle, Shuffle } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { PasswordInput } from "@/components/shared/password-input";
 
 function generatePassword(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*";
@@ -95,10 +97,10 @@ export default function SetupPage() {
           </CardHeader>
           <CardContent>
             {error && (
-              <div className="mb-4 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
-                <AlertCircle className="size-4 shrink-0" />
-                <span>{error}</span>
-              </div>
+              <Alert variant="destructive" className="mb-4">
+                <AlertCircle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
 
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -120,65 +122,38 @@ export default function SetupPage() {
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">密码</Label>
-                  <button
-                    type="button"
-                    onClick={handleRandomPassword}
-                    className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                    tabIndex={-1}
-                  >
-                    <Shuffle className="size-3" />
+                  <Button type="button" variant="ghost" size="xs" tabIndex={-1} onClick={handleRandomPassword}>
+                    <Shuffle data-icon="inline-start" />
                     随机生成
-                  </button>
+                  </Button>
                 </div>
-                <div className="relative">
-                  <Input
-                    id="password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="设置密码"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    autoComplete="new-password"
-                    className="pr-9"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 flex items-center justify-center w-9 text-muted-foreground hover:text-foreground transition-colors"
-                    tabIndex={-1}
-                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                  >
-                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  visible={showPassword}
+                  onVisibleChange={setShowPassword}
+                  id="password"
+                  name="password"
+                  placeholder="设置密码"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="new-password"
+                />
               </div>
 
               {/* Confirm Password */}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="confirmPassword">确认密码</Label>
-                <div className="relative">
-                  <Input
-                    id="confirmPassword"
-                    name="confirmPassword"
-                    type={showConfirm ? "text" : "password"}
-                    placeholder="再次输入密码"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    autoComplete="new-password"
-                    className="pr-9"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowConfirm(!showConfirm)}
-                    className="absolute inset-y-0 right-0 flex items-center justify-center w-9 text-muted-foreground hover:text-foreground transition-colors"
-                    tabIndex={-1}
-                    aria-label={showConfirm ? "隐藏密码" : "显示密码"}
-                  >
-                    {showConfirm ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                  </button>
-                </div>
+                <PasswordInput
+                  visible={showConfirm}
+                  onVisibleChange={setShowConfirm}
+                  id="confirmPassword"
+                  name="confirmPassword"
+                  placeholder="再次输入密码"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  autoComplete="new-password"
+                />
               </div>
 
               <Button type="submit" className="w-full" disabled={loading}>
@@ -189,7 +164,7 @@ export default function SetupPage() {
         </Card>
 
         <p className="mt-6 text-center text-xs text-muted-foreground/60">
-          Session secured via HTTP-only cookie
+          会话通过 HTTP-only Cookie 安全保持
         </p>
       </div>
     </div>

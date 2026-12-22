@@ -13,6 +13,8 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { Plus, Pencil, Trash2, RefreshCw, Copy, Loader2, BookOpen, AlertCircle } from "lucide-react";
 
 const FORMATS: { value: string; label: string; example: string }[] = [
@@ -129,7 +131,7 @@ export default function RuleSourcesPage() {
           <h1 className="font-heading text-2xl font-bold tracking-tight">规则源</h1>
           <p className="text-sm text-muted-foreground">管理外部规则源</p>
         </div>
-        <Button size="sm" onClick={openCreate}><Plus className="size-4 mr-1.5" /> 新建</Button>
+        <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
       </div>
 
       {isLoading ? (
@@ -150,7 +152,7 @@ export default function RuleSourcesPage() {
                     <div className="text-xs text-muted-foreground truncate mt-1">{s.url}</div>
                   </div>
                   <div className="flex gap-1.5 shrink-0">
-                    <Badge variant="outline">{s.source_format}</Badge>
+                    <Badge variant="outline">{FORMAT_LABEL[s.source_format] ?? s.source_format}</Badge>
                     <Badge variant={s.enabled ? "default" : "secondary"}>{s.enabled ? "启用" : "禁用"}</Badge>
                   </div>
                 </div>
@@ -165,16 +167,16 @@ export default function RuleSourcesPage() {
                   <span>同步：{timeAgo(s.last_synced_at)}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5 pt-1">
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => openEdit(s)}><Pencil className="size-3 mr-1" /> 编辑</Button>
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => handleSync(s.id)} disabled={syncingId === s.id}>
-                    {syncingId === s.id ? <Loader2 className="size-3 mr-1 animate-spin" /> : <RefreshCw className="size-3 mr-1" />} 同步
+                  <Button variant="ghost" size="sm" onClick={() => openEdit(s)}><Pencil data-icon="inline-start" /> 编辑</Button>
+                  <Button variant="ghost" size="sm" onClick={() => handleSync(s.id)} disabled={syncingId === s.id}>
+                    {syncingId === s.id ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />} 同步
                   </Button>
                   {EXPORT_TARGETS.map((t) => (
-                    <Button key={t.key} variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => copyExportUrl(s.name, t.key, t.label)}>
-                      <Copy className="size-3 mr-1" /> {t.label}
+                    <Button key={t.key} variant="outline" size="sm" onClick={() => copyExportUrl(s.name, t.key, t.label)}>
+                      <Copy data-icon="inline-start" /> {t.label}
                     </Button>
                   ))}
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:text-destructive" onClick={() => setDeleteId(s.id)}><Trash2 className="size-3 mr-1" /> 删除</Button>
+                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(s.id)}><Trash2 data-icon="inline-start" /> 删除</Button>
                 </div>
               </CardContent>
             </Card>
@@ -189,22 +191,18 @@ export default function RuleSourcesPage() {
             <div className="space-y-2"><Label>名称</Label><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></div>
 
             {/* 来源模式切换 */}
-            <div className="flex rounded-lg border border-border overflow-hidden text-sm">
-              <button
-                type="button"
-                onClick={() => { setSourceMode("url"); setForm((f) => ({ ...f, raw_content: "" })); }}
-                className={`flex-1 py-1.5 font-medium transition-colors ${sourceMode === "url" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
-              >
-                远程 URL
-              </button>
-              <button
-                type="button"
-                onClick={() => { setSourceMode("manual"); setForm((f) => ({ ...f, url: "", auto_refresh: false })); }}
-                className={`flex-1 py-1.5 font-medium transition-colors ${sourceMode === "manual" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}
-              >
-                手动维护
-              </button>
-            </div>
+            <Tabs
+              value={sourceMode}
+              onValueChange={(mode: "url" | "manual") => {
+                setSourceMode(mode);
+                setForm((f) => (mode === "url" ? { ...f, raw_content: "" } : { ...f, url: "", auto_refresh: false }));
+              }}
+            >
+              <TabsList className="w-full">
+                <TabsTrigger value="url">远程 URL</TabsTrigger>
+                <TabsTrigger value="manual">手动维护</TabsTrigger>
+              </TabsList>
+            </Tabs>
 
             {sourceMode === "url" ? (
               <div className="space-y-2">
@@ -225,8 +223,8 @@ export default function RuleSourcesPage() {
             )}
             <div className="space-y-2">
               <Label>格式</Label>
-              <Select value={form.source_format} onValueChange={(v) => setForm((f) => ({ ...f, source_format: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Select items={FORMATS} value={form.source_format} onValueChange={(v) => v && setForm((f) => ({ ...f, source_format: v }))}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{FORMATS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}</SelectContent>
               </Select>
               {(() => {
@@ -244,8 +242,8 @@ export default function RuleSourcesPage() {
             {sourceMode === "url" && form.auto_refresh && (
               <div className="space-y-2">
                 <Label>刷新间隔</Label>
-                <Select value={String(form.refresh_interval)} onValueChange={(v) => setForm((f) => ({ ...f, refresh_interval: Number(v) }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                <Select items={INTERVALS} value={String(form.refresh_interval)} onValueChange={(v) => v && setForm((f) => ({ ...f, refresh_interval: Number(v) }))}>
+                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>{INTERVALS.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
@@ -254,22 +252,19 @@ export default function RuleSourcesPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={() => saveMut.mutate(form)} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="size-4 mr-1.5 animate-spin" />}{editId ? "保存" : "创建"}
+              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}{editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>删除规则源</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">此操作不可撤销。</p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteId(null)}>取消</Button>
-            <Button variant="destructive" onClick={() => deleteId && deleteMut.mutate(deleteId)} disabled={deleteMut.isPending}>删除</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteId !== null}
+        title="删除规则源"
+        pending={deleteMut.isPending}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
+      />
     </div>
   );
 }

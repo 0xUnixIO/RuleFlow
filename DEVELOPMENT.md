@@ -45,6 +45,7 @@ GOCACHE=$(pwd)/.cache/go-build go test ./...
 cd web-ui
 bun install       # 安装依赖
 bun run dev       # 启动开发服务器（自动代理 API 到后端）
+bun run check     # 类型检查 + lint（CI 同样会跑）
 bun run build     # 生产构建 → dist/（由 Go embed 打包）
 ```
 
@@ -55,7 +56,7 @@ bun run build     # 生产构建 → dist/（由 Go embed 打包）
 | **后端** | Go 1.24+, PostgreSQL, Redis |
 | **前端运行时/构建** | Bun (原生 bundler) |
 | **UI 框架** | React 19, TypeScript |
-| **组件库** | shadcn/ui (Radix UI) |
+| **组件库** | shadcn/ui（Base UI，base-nova 风格） |
 | **样式** | Tailwind CSS v4 |
 | **路由** | React Router v7 |
 | **状态管理** | TanStack Query |

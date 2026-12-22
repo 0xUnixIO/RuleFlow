@@ -1,9 +1,9 @@
 import { $ } from "bun";
-import { cpSync, mkdirSync, existsSync } from "fs";
+import { cpSync, mkdirSync, existsSync, rmSync } from "fs";
 
-const isWatch = process.argv.includes("--watch");
 const isMinify = process.argv.includes("--minify");
 
+rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist", { recursive: true });
 
 // Build JS/TSX
@@ -41,6 +41,9 @@ const jsPath = entryFile
 // Build Tailwind CSS
 const minifyFlag = isMinify ? "--minify" : "";
 await $`bunx @tailwindcss/cli -i src/index.css -o dist/assets/index.css ${minifyFlag}`.quiet();
+
+// index.css 里的 @font-face 以 ./files/ 相对路径引用字体，需随 CSS 一起输出
+cpSync("node_modules/@fontsource-variable/geist/files", "dist/assets/files", { recursive: true });
 
 // Copy public assets
 if (existsSync("public")) {

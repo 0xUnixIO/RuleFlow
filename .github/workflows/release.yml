@@ -31,7 +31,7 @@ jobs:
           restore-keys: bun-
 
       - name: 构建前端
-        run: cd web-ui && bun install --frozen-lockfile && bun run build
+        run: cd web-ui && bun install --frozen-lockfile && bun run check && bun run build
 
       - name: 构建二进制
         run: |

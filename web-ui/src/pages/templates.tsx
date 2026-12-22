@@ -8,23 +8,14 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, Loader2, CheckCircle2, FileCode2, Globe, GlobeLock, ExternalLink } from "lucide-react";
 import CodeEditor from "@/components/shared/code-editor";
-
-const BASE = "https://github.com/0xUnixIO/RuleFlow/blob/main/template";
-const TARGETS = [
-  { label: "Mihomo",   value: "mihomo",   example: `${BASE}/clash.yaml` },
-  { label: "YAML",     value: "yaml",     example: `${BASE}/clash.yaml` },
-  { label: "TOML",     value: "toml",     example: `${BASE}/clash.yaml` },
-  { label: "Stash",    value: "stash",    example: `${BASE}/clash.yaml` },
-  { label: "Surge",    value: "surge",    example: `${BASE}/surge.conf` },
-  { label: "Sing-Box", value: "sing-box", example: `${BASE}/sing-box.json` },
-];
+import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
+import { TARGETS, targetLabel } from "@/lib/options";
 
 const emptyForm = { name: "", description: "", content: "", target: "mihomo", is_public: false, tags: "" };
 
@@ -118,7 +109,7 @@ export default function TemplatesPage() {
           <h1 className="font-heading text-2xl font-bold tracking-tight">模板</h1>
           <p className="text-sm text-muted-foreground">配置模板管理</p>
         </div>
-        <Button size="sm" onClick={openCreate}><Plus className="size-4 mr-1.5" /> 新建</Button>
+        <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
       </div>
 
       {isLoading ? (
@@ -139,7 +130,7 @@ export default function TemplatesPage() {
                     {t.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.description}</p>}
                   </div>
                   <div className="flex gap-1.5 shrink-0">
-                    <Badge variant="outline">{t.target}</Badge>
+                    <Badge variant="outline">{targetLabel(t.target)}</Badge>
                     {t.is_public && <Badge variant="secondary">公开</Badge>}
                   </div>
                 </div>
@@ -149,18 +140,18 @@ export default function TemplatesPage() {
                 <div className="flex gap-1.5 pt-1">
                   <Button
                     variant="ghost" size="sm"
-                    className={`h-7 px-2 text-xs ${t.is_public ? "text-emerald-500 hover:text-emerald-600" : ""}`}
+                    className={t.is_public ? "text-emerald-500 hover:text-emerald-600" : undefined}
                     onClick={() => togglePublicMut.mutate(t)}
                     title={t.is_public ? "设为私有" : "设为公开"}
                   >
-                    {t.is_public ? <Globe className="size-3 mr-1" /> : <GlobeLock className="size-3 mr-1" />}
+                    {t.is_public ? <Globe data-icon="inline-start" /> : <GlobeLock data-icon="inline-start" />}
                     {t.is_public ? "公开" : "私有"}
                   </Button>
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => openEdit(t)}>
-                    <Pencil className="size-3 mr-1" /> 编辑
+                  <Button variant="ghost" size="sm" onClick={() => openEdit(t)}>
+                    <Pencil data-icon="inline-start" /> 编辑
                   </Button>
-                  <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-destructive hover:text-destructive" onClick={() => setDeleteId(t.id)}>
-                    <Trash2 className="size-3 mr-1" /> 删除
+                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(t.id)}>
+                    <Trash2 data-icon="inline-start" /> 删除
                   </Button>
                 </div>
               </CardContent>
@@ -187,8 +178,8 @@ export default function TemplatesPage() {
                   ) : null;
                 })()}
               </div>
-              <Select value={form.target} onValueChange={(v) => setForm((f) => ({ ...f, target: v }))}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
               </Select>
             </div>
@@ -197,8 +188,8 @@ export default function TemplatesPage() {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>内容</Label>
-              <Button variant="outline" size="sm" className="h-7" onClick={handleValidate} disabled={validating || !form.content}>
-                {validating ? <Loader2 className="size-3 mr-1 animate-spin" /> : <CheckCircle2 className="size-3 mr-1" />} 校验
+              <Button variant="outline" size="sm" onClick={handleValidate} disabled={validating || !form.content}>
+                {validating ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <CheckCircle2 data-icon="inline-start" />} 校验
               </Button>
             </div>
             <CodeEditor
@@ -218,23 +209,20 @@ export default function TemplatesPage() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={handleSave} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="size-4 mr-1.5 animate-spin" />}
+              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
               {editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={deleteId !== null} onOpenChange={() => setDeleteId(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>删除模板</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">此操作不可撤销。</p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteId(null)}>取消</Button>
-            <Button variant="destructive" onClick={() => deleteId && deleteMut.mutate(deleteId)} disabled={deleteMut.isPending}>删除</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDeleteDialog
+        open={deleteId !== null}
+        title="删除模板"
+        pending={deleteMut.isPending}
+        onCancel={() => setDeleteId(null)}
+        onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
+      />
     </div>
   );
 }

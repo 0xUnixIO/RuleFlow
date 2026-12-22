@@ -67,7 +67,7 @@ const server = Bun.serve({
 
     // Serve static files from dist/
     const distDir = join(import.meta.dir, "dist");
-    let filePath = join(distDir, url.pathname);
+    const filePath = join(distDir, url.pathname);
 
     let file = Bun.file(filePath);
     if (await file.exists()) {

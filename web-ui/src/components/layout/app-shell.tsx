@@ -292,7 +292,7 @@ export default function AppShell() {
           </main>
         </div>
 
-        <Toaster position="bottom-right" richColors closeButton />
+        <Toaster theme="dark" position="bottom-right" richColors closeButton />
       </div>
     </TooltipProvider>
   );

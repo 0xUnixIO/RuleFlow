@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  web-ui:
+    name: 前端检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2"
+
+      - name: 缓存 bun 依赖
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ hashFiles('web-ui/bun.lock') }}
+          restore-keys: bun-
+
+      - name: 类型检查、lint 与构建
+        run: cd web-ui && bun install --frozen-lockfile && bun run check && bun run build
+
+  go:
+    name: 后端测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: 测试
+        # web-ui/dist 由 go:embed 引用，测试只需要目录存在
+        run: mkdir -p web-ui/dist && echo ok > web-ui/dist/index.html && go vet ./... && go test ./...
