@@ -212,7 +212,7 @@ export default function TemplatesPage() {
               />
               {form.target === "toml" && !validResult && (
                 <FieldDescription>
-                  通用模板：分组、规则、规则集写一份，可以生成所有输出格式。各格式自己的设置（DNS、入站、MITM 等）写在同格式的模板里，用 [targets.格式] base 引用。
+                  通用模板：分组、规则、规则集、DNS（[dns]）写一份，可以生成所有输出格式。各格式自己的其他设置（入站、嗅探、端口等）由服务端按内置默认生成。
                 </FieldDescription>
               )}
               {validResult?.ok && <ValidationSummary result={validResult} />}

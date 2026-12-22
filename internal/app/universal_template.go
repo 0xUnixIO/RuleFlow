@@ -15,31 +15,20 @@ import (
 
 // 通用模板
 //
-// TOML 模板除了生成 TOML 配置，也能生成 Surge、mihomo、Stash、sing-box 配置：分组、规则、规则集只写一份，
-// 生成某个格式时先翻译成该格式的原生模板，并入该格式的基础配置，再走该格式原有的生成流程。
-// 基础配置是同格式的普通模板，放日志、DNS、入站、MITM 这类只属于该格式的设置，由 [targets.<格式>] base 指定。
+// TOML 模板除了生成 TOML 配置，也能生成 Surge、mihomo、Stash、sing-box 配置：分组、规则、规则集、DNS 只写一份，
+// 生成某个格式时翻译成该格式的原生模板，再走该格式原有的生成流程。
+// 各格式自己的设置（日志、入站、嗅探、测速地址等）用内置默认，DNS 按 [dns] 生成，见 universal_settings.go。
 //
 // 只在生成时使用、不会出现在输出里的写法：
 //
-//	[targets.<格式>]   base = 基础配置的模板名；rule_set_options = 给每个规则集附加的字段（字符串里的 {name} 换成规则集名）
+//	[targets.<格式>]   rule_set_options = 给每个规则集附加的字段（字符串里的 {name} 换成规则集名）
 //	[[rule_sets]]      url 是 ruleset.skk.moe 的列表或本服务的 /rulesets/ 时，按格式换成对应地址；
 //	                   也可以写 source = "skk:<non_ip|domainset|ip>/<名称>" 或 "ruleflow:<规则源名>"；
 //	                   behavior = classical / domain / ipcidr，不写时按来源推断
 //	[[groups]]         only / except = 只用于哪些格式 / 不用于哪些格式；[groups.<格式>] 里的字段只加给该格式
 //	rules              每条可以是字符串，也可以是 { rule = "...", only = [...], except = [...] }
 //
-// 某个格式表达不了的规则、规则集、分组会被去掉，并作为提示返回。
-
-// TemplateLoader 按名称读取模板，返回内容与模板的格式。用于读取基础配置。
-type TemplateLoader func(name string) (content string, target string, err error)
-
-// UniversalOptions 是翻译通用模板时的外部输入。
-type UniversalOptions struct {
-	// Load 读取基础配置。
-	Load TemplateLoader
-	// Base 是配置策略单独指定的基础配置，优先于模板里 [targets.<格式>] base 写的。
-	Base string
-}
+// 某个格式表达不了的规则、规则集、分组、DNS 设置会被去掉，并作为提示返回。
 
 const (
 	targetSurge   = "surge"
@@ -104,6 +93,9 @@ type universalTemplate struct {
 	ruleSets []*universalRuleSet
 	groups   []*universalGroup
 	rules    []universalRuleEntry
+	dns      *universalDNS
+	// legacyBase 是旧写法 [targets.<格式>] base 的格式名：基础配置已取消，只提示
+	legacyBase []string
 }
 
 type universalRuleSet struct {
@@ -153,20 +145,25 @@ func parseUniversalTemplate(content string) (*universalTemplate, error) {
 			for key, value := range settings {
 				switch key {
 				case "base":
-					if _, ok := value.(string); !ok {
-						return nil, fmt.Errorf("targets.%s.base 必须是模板名", name)
-					}
+					t.legacyBase = append(t.legacyBase, name)
 				case "rule_set_options":
 					if _, ok := value.(map[string]interface{}); !ok {
 						return nil, fmt.Errorf("targets.%s.rule_set_options 必须是表", name)
 					}
 				default:
-					return nil, fmt.Errorf("targets.%s 里不认识的字段 %s（可用：base、rule_set_options）", name, key)
+					return nil, fmt.Errorf("targets.%s 里不认识的字段 %s（可用：rule_set_options）", name, key)
 				}
 			}
 			t.targets[name] = settings
 		}
+		sort.Strings(t.legacyBase)
 	}
+
+	dns, err := parseUniversalDNS(doc["dns"])
+	if err != nil {
+		return nil, err
+	}
+	t.dns = dns
 
 	ruleSets, err := tableArray(doc, "rule_sets")
 	if err != nil {
@@ -397,6 +394,8 @@ type resolvedRuleSet struct {
 	behavior string // classical / domain / ipcidr
 	url      string
 	format   string // mihomo：text；sing-box：source / binary
+	// ipOnly：只有 IP 段（skk 的 ip/ 列表或 behavior = ipcidr），不能用来给域名选 DNS
+	ipOnly bool
 }
 
 // origin 返回规则集的来源：skk（kind、名称）、ruleflow（规则源名）或其他地址。
@@ -422,6 +421,7 @@ func (rs *universalRuleSet) resolve(target string) (resolvedRuleSet, error) {
 	kind, skkKind, name := rs.origin()
 	switch kind {
 	case "skk":
+		r.ipOnly = skkKind == "ip"
 		if r.behavior == "" {
 			switch {
 			case skkKind == "domainset":
@@ -451,7 +451,15 @@ func (rs *universalRuleSet) resolve(target string) (resolvedRuleSet, error) {
 		case TargetTOML, targetSurge:
 			r.url = "/rulesets/" + name + "?target=surge"
 		case TargetMihomo, targetStash:
-			r.url = "/rulesets/" + name + "?target=clash-classical"
+			// 本服务按 behavior 导出对应格式：domain 是纯域名，ipcidr 是纯 IP 段
+			exportTarget := "clash-classical"
+			switch r.behavior {
+			case "domain":
+				exportTarget = "clash-domain"
+			case "ipcidr":
+				exportTarget = "clash-ipcidr"
+			}
+			r.url = "/rulesets/" + name + "?target=" + exportTarget
 			r.format = "text"
 		case targetSingBox:
 			r.url = "/rulesets/" + name + "?target=sing-box"
@@ -468,6 +476,9 @@ func (rs *universalRuleSet) resolve(target string) (resolvedRuleSet, error) {
 		case targetSingBox:
 			return r, fmt.Errorf("sing-box 读不了 Surge 格式的规则列表")
 		}
+	}
+	if r.behavior == "ipcidr" {
+		r.ipOnly = true
 	}
 	return r, nil
 }
@@ -634,11 +645,10 @@ var surgeBuiltinRuleSets = map[string]bool{"SYSTEM": true, "LAN": true}
 // ---------- 翻译 ----------
 
 type universalTranslator struct {
-	t            *universalTemplate
-	target       string
-	family       string
-	baseOverride string
-	warnings     []string
+	t        *universalTemplate
+	target   string
+	family   string
+	warnings []string
 
 	groups        []*universalGroup
 	droppedGroups map[string]bool
@@ -647,11 +657,12 @@ type universalTranslator struct {
 	rules         []universalRule
 	match         *universalRule
 	usedSets      map[string]bool
+	dnsRules      []*dnsRule
 }
 
 // TranslateUniversalTemplate 把通用（TOML）模板翻译成 target 格式的原生模板，返回模板与提示。
 // 结果再交给该格式原有的生成流程（写入节点、展开 __NODES__ 等）。
-func TranslateUniversalTemplate(content, target string, opts UniversalOptions) (string, []string, error) {
+func TranslateUniversalTemplate(content, target string) (string, []string, error) {
 	t, err := parseUniversalTemplate(content)
 	if err != nil {
 		return "", nil, err
@@ -659,7 +670,6 @@ func TranslateUniversalTemplate(content, target string, opts UniversalOptions) (
 	tr := &universalTranslator{
 		t:             t,
 		target:        target,
-		baseOverride:  strings.TrimSpace(opts.Base),
 		family:        universalTargetFamily(target),
 		droppedGroups: map[string]bool{},
 		ruleSets:      map[string]resolvedRuleSet{},
@@ -678,11 +688,11 @@ func TranslateUniversalTemplate(content, target string, opts UniversalOptions) (
 	case TargetTOML:
 		out, err = tr.toTOML()
 	case targetSurge:
-		out, err = tr.toSurge(opts.Load)
+		out = tr.toSurge()
 	case TargetMihomo, targetStash:
-		out, err = tr.toYAML(opts.Load)
+		out, err = tr.toYAML()
 	case targetSingBox:
-		out, err = tr.toSingBox(opts.Load)
+		out, err = tr.toSingBox()
 	}
 	if err != nil {
 		return "", tr.warnings, err
@@ -752,6 +762,8 @@ func (tr *universalTranslator) prepare() error {
 		}
 		tr.rules = append(tr.rules, r)
 	}
+	tr.prepareDNS(declared)
+	tr.legacyBaseWarning()
 	return nil
 }
 
@@ -912,7 +924,7 @@ func interfaceList(values []string) []interface{} {
 	return out
 }
 
-// usedRuleSets 按声明顺序返回要输出的规则集：被规则引用的，加上 extra 里的（基础配置引用的）。
+// usedRuleSets 按声明顺序返回要输出的规则集：被规则引用的，加上 extra 里的（DNS 规则引用的）。
 func (tr *universalTranslator) usedRuleSets(extra map[string]bool) []resolvedRuleSet {
 	var out []resolvedRuleSet
 	for _, rs := range tr.t.ruleSets {
@@ -958,54 +970,13 @@ func substituteRuleSetName(v interface{}, name string) interface{} {
 	}
 }
 
-// loadBase 读取该格式的基础配置：配置策略指定的优先，其次是模板 [targets] 里写的，都没有时用 fallback。
-func (tr *universalTranslator) loadBase(load TemplateLoader, fallback string) (string, error) {
-	name := tr.baseOverride
-	for _, alias := range universalTargetAliases(tr.target) {
-		if name != "" {
-			break
-		}
-		if settings, ok := tr.t.targets[alias]; ok {
-			if base, _ := settings["base"].(string); strings.TrimSpace(base) != "" {
-				name = strings.TrimSpace(base)
-				break
-			}
-		}
-	}
-	if name == "" {
-		return fallback, nil
-	}
-	if load == nil {
-		return "", fmt.Errorf("无法读取基础配置 %s", name)
-	}
-	content, baseTarget, err := load(name)
-	if err != nil {
-		return "", fmt.Errorf("读取基础配置 %s 失败: %w", name, err)
-	}
-	if !universalBaseCompatible(tr.family, baseTarget) {
-		return "", fmt.Errorf("基础配置 %s 是 %s 格式，不能用于 %s", name, baseTarget, tr.target)
-	}
-	return content, nil
-}
-
-// universalBaseCompatible：mihomo 与 Stash 的基础配置同为 YAML，可以互用；其余只用同格式的。
-func universalBaseCompatible(family, baseTarget string) bool {
-	baseFamily := universalTargetFamily(baseTarget)
-	switch family {
-	case TargetMihomo, targetStash:
-		return baseFamily == TargetMihomo || baseFamily == targetStash
-	default:
-		return baseFamily == family
-	}
-}
-
 // ---------- TOML ----------
 
 func (tr *universalTranslator) toTOML() (string, error) {
 	out := map[string]interface{}{}
 	for k, v := range tr.t.doc {
 		switch k {
-		case "targets", "groups", "rule_sets", "rules":
+		case "targets", "groups", "rule_sets", "rules", "dns":
 			continue
 		}
 		out[k] = v
@@ -1020,10 +991,15 @@ func (tr *universalTranslator) toTOML() (string, error) {
 	}
 	out["rules"] = rules
 
+	if dns := tr.tomlDNS(); dns != nil {
+		out["dns"] = dns
+	}
+
+	dnsRefs := tr.dnsRuleSetRefs()
 	var sets []interface{}
 	for _, rs := range tr.t.ruleSets {
 		resolved, ok := tr.ruleSets[rs.name]
-		if !ok || !tr.usedSets[rs.name] {
+		if !ok || !(tr.usedSets[rs.name] || dnsRefs[rs.name]) {
 			continue
 		}
 		item := map[string]interface{}{}
@@ -1061,30 +1037,30 @@ func (tr *universalTranslator) toTOML() (string, error) {
 
 // ---------- Surge ----------
 
-const defaultSurgeBase = `[General]
-loglevel = notify
-dns-server = 8.8.8.8, 114.114.114.114
-
-[Proxy]
-__NODES__
-`
-
-func (tr *universalTranslator) toSurge(load TemplateLoader) (string, error) {
-	base, err := tr.loadBase(load, defaultSurgeBase)
-	if err != nil {
-		return "", err
+func (tr *universalTranslator) toSurge() string {
+	var b strings.Builder
+	b.WriteString("[General]\n")
+	for _, kv := range tr.surgeGeneral() {
+		b.WriteString(kv[0] + " = " + kv[1] + "\n")
 	}
-	groupNames := map[string]bool{}
-	groupLines := make([]string, 0, len(tr.groups))
+	b.WriteString("\n[Proxy]\n__NODES__\n\n[Proxy Group]\n")
 	for _, g := range tr.groups {
-		groupNames[g.name] = true
-		groupLines = append(groupLines, tr.surgeGroupLine(g))
+		b.WriteString(tr.surgeGroupLine(g) + "\n")
 	}
-	ruleLines := make([]string, 0, len(tr.rules))
+	b.WriteString("\n[Rule]\n")
 	for _, r := range tr.rules {
-		ruleLines = append(ruleLines, tr.ruleLine(r))
+		b.WriteString(tr.ruleLine(r) + "\n")
 	}
-	return tr.mergeSurgeBase(base, groupLines, groupNames, ruleLines, tr.matchLine()), nil
+	if line := tr.matchLine(); line != "" {
+		b.WriteString(line + "\n")
+	}
+	if hosts := tr.surgeHostLines(); len(hosts) > 0 {
+		b.WriteString("\n[Host]\n")
+		for _, line := range hosts {
+			b.WriteString(line + "\n")
+		}
+	}
+	return b.String()
 }
 
 func (tr *universalTranslator) surgeGroupLine(g *universalGroup) string {
@@ -1141,182 +1117,24 @@ func surgeParamValue(v interface{}) string {
 	}
 }
 
-func isSurgeSectionHeader(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]")
-}
-
-// mergeSurgeBase 把分组和规则并入基础配置：模板的分组在前（同名以模板为准），
-// 基础配置自己的规则在前、模板的规则在后，FINAL 用模板的。
-func (tr *universalTranslator) mergeSurgeBase(base string, groupLines []string, groupNames map[string]bool, ruleLines []string, matchLine string) string {
-	type section struct {
-		header string
-		lines  []string
-	}
-	lines := strings.Split(strings.ReplaceAll(base, "\r\n", "\n"), "\n")
-	sections := []section{{}}
-	for _, line := range lines {
-		if isSurgeSectionHeader(line) {
-			sections = append(sections, section{header: strings.TrimSpace(line)})
-			continue
-		}
-		sections[len(sections)-1].lines = append(sections[len(sections)-1].lines, line)
-	}
-
-	has := map[string]bool{}
-	var out []string
-	var baseFinal string
-	for _, s := range sections {
-		if s.header != "" {
-			has[s.header] = true
-			out = append(out, s.header)
-		}
-		switch s.header {
-		case "[Proxy Group]":
-			out = append(out, groupLines...)
-			for _, line := range s.lines {
-				trimmed := strings.TrimSpace(line)
-				if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, ";") {
-					if name, ok := surgePolicyName(line); ok && groupNames[name] {
-						tr.warnf("基础配置里的分组 %s 与模板同名，以模板为准", name)
-						continue
-					}
-				}
-				out = append(out, line)
-			}
-		case "[Rule]":
-			var kept []string
-			for _, line := range s.lines {
-				trimmed := strings.TrimSpace(line)
-				upper := strings.ToUpper(trimmed)
-				if strings.HasPrefix(upper, "FINAL,") || strings.HasPrefix(upper, "MATCH,") {
-					baseFinal = trimmed
-					continue
-				}
-				kept = append(kept, line)
-			}
-			for len(kept) > 0 && strings.TrimSpace(kept[len(kept)-1]) == "" {
-				kept = kept[:len(kept)-1]
-			}
-			out = append(out, kept...)
-			out = append(out, ruleLines...)
-			out = appendSurgeFinal(out, matchLine, baseFinal)
-			out = append(out, "")
-		default:
-			out = append(out, s.lines...)
-		}
-	}
-	if !has["[Proxy]"] {
-		out = append(out, "", "[Proxy]", "__NODES__")
-	}
-	if !has["[Proxy Group]"] {
-		out = append(out, "", "[Proxy Group]")
-		out = append(out, groupLines...)
-	}
-	if !has["[Rule]"] {
-		out = append(out, "", "[Rule]")
-		out = append(out, ruleLines...)
-		out = appendSurgeFinal(out, matchLine, "")
-	}
-	return strings.Join(out, "\n") + "\n"
-}
-
-func appendSurgeFinal(out []string, matchLine, baseFinal string) []string {
-	switch {
-	case matchLine != "":
-		return append(out, matchLine)
-	case baseFinal != "":
-		return append(out, baseFinal)
-	}
-	return out
-}
-
 // ---------- mihomo / Stash ----------
 
-func (tr *universalTranslator) toYAML(load TemplateLoader) (string, error) {
-	base, err := tr.loadBase(load, "")
+func (tr *universalTranslator) toYAML() (string, error) {
+	mapping, err := orderedYAMLNode(tr.yamlSettings())
 	if err != nil {
-		return "", err
-	}
-	var doc yaml.Node
-	if strings.TrimSpace(base) != "" {
-		if err := yaml.Unmarshal([]byte(base), &doc); err != nil {
-			return "", fmt.Errorf("解析基础配置失败: %w", err)
-		}
-	}
-	mapping := yamlMappingNode(&doc)
-	if mapping == nil {
-		mapping = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{mapping}}
+		return "", fmt.Errorf("生成设置失败: %w", err)
 	}
 
-	// 分组：模板的在前，基础配置里不同名的保留在后
-	groupNames := map[string]bool{}
 	groups := make([]interface{}, 0, len(tr.groups))
 	for _, g := range tr.groups {
-		groupNames[g.name] = true
 		groups = append(groups, tr.yamlGroup(g))
-	}
-	if node := yamlFindInMapping(mapping, "proxy-groups"); node != nil {
-		var baseGroups []interface{}
-		if err := node.Decode(&baseGroups); err != nil {
-			return "", fmt.Errorf("基础配置的 proxy-groups 格式无效: %w", err)
-		}
-		for _, item := range baseGroups {
-			if m, ok := item.(map[string]interface{}); ok {
-				if name, _ := m["name"].(string); groupNames[name] {
-					tr.warnf("基础配置里的分组 %s 与模板同名，以模板为准", name)
-					continue
-				}
-			}
-			groups = append(groups, item)
-		}
 	}
 	if err := setYAMLValue(mapping, "proxy-groups", groups); err != nil {
 		return "", err
 	}
 
-	// 规则：基础配置自己的在前，模板的在后，MATCH 用模板的
-	var baseRules []string
-	if node := yamlFindInMapping(mapping, "rules"); node != nil {
-		if err := node.Decode(&baseRules); err != nil {
-			return "", fmt.Errorf("基础配置的 rules 格式无效: %w", err)
-		}
-	}
-	baseRefs := map[string]bool{}
-	rules := make([]string, 0, len(baseRules)+len(tr.rules)+1)
-	baseMatch := ""
-	for _, line := range baseRules {
-		parts := splitRuleFields(line)
-		if strings.EqualFold(parts[0], "MATCH") {
-			baseMatch = line
-			continue
-		}
-		if strings.EqualFold(parts[0], "RULE-SET") && len(parts) > 1 {
-			baseRefs[parts[1]] = true
-		}
-		rules = append(rules, line)
-	}
-	for _, r := range tr.rules {
-		rules = append(rules, tr.ruleLine(r))
-	}
-	if line := tr.matchLine(); line != "" {
-		rules = append(rules, line)
-	} else if baseMatch != "" {
-		rules = append(rules, baseMatch)
-	}
-
-	// 规则集：基础配置自己的保留，模板的同名覆盖
 	providers := map[string]interface{}{}
-	if node := yamlFindInMapping(mapping, "rule-providers"); node != nil {
-		if err := node.Decode(&providers); err != nil {
-			return "", fmt.Errorf("基础配置的 rule-providers 格式无效: %w", err)
-		}
-	}
-	for _, rs := range tr.usedRuleSets(baseRefs) {
-		if _, exists := providers[rs.name]; exists {
-			tr.warnf("基础配置里的规则集 %s 与模板同名，以模板为准", rs.name)
-		}
+	for _, rs := range tr.usedRuleSets(tr.dnsRuleSetRefs()) {
 		provider := map[string]interface{}{
 			"type":     "http",
 			"behavior": rs.behavior,
@@ -1333,10 +1151,19 @@ func (tr *universalTranslator) toYAML(load TemplateLoader) (string, error) {
 			return "", err
 		}
 	}
+
+	rules := make([]string, 0, len(tr.rules)+1)
+	for _, r := range tr.rules {
+		rules = append(rules, tr.ruleLine(r))
+	}
+	if line := tr.matchLine(); line != "" {
+		rules = append(rules, line)
+	}
 	if err := setYAMLValue(mapping, "rules", rules); err != nil {
 		return "", err
 	}
 
+	doc := yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{mapping}}
 	data, err := yaml.Marshal(&doc)
 	if err != nil {
 		return "", fmt.Errorf("输出模板失败: %w", err)
@@ -1377,82 +1204,28 @@ func (tr *universalTranslator) yamlGroup(g *universalGroup) map[string]interface
 
 // ---------- sing-box ----------
 
-const defaultSingBoxBase = `{
-  "log": {"level": "info", "timestamp": true},
-  "dns": {"servers": [{"type": "local", "tag": "local"}]},
-  "inbounds": [{"type": "tun", "tag": "tun-in", "address": ["172.19.0.1/30"], "auto_route": true, "strict_route": true, "stack": "system"}],
-  "endpoints": "__ENDPOINTS__",
-  "outbounds": ["__OUTBOUNDS__", {"type": "direct", "tag": "DIRECT"}],
-  "route": {
-    "auto_detect_interface": true,
-    "default_domain_resolver": "local",
-    "rules": [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}]
-  }
-}`
-
-var bareSingBoxPlaceholder = regexp.MustCompile(`(^|[^"])(__OUTBOUNDS__|__ENDPOINTS__)([^"]|$)`)
-
-func (tr *universalTranslator) toSingBox(load TemplateLoader) (string, error) {
-	base, err := tr.loadBase(load, defaultSingBoxBase)
-	if err != nil {
-		return "", err
-	}
-	root := map[string]interface{}{}
-	quoted := bareSingBoxPlaceholder.ReplaceAllString(base, `$1"$2"$3`)
-	if err := json.Unmarshal([]byte(stripJSON5(quoted)), &root); err != nil {
-		return "", fmt.Errorf("解析基础配置失败: %w", err)
-	}
-
-	// 出站：模板的分组在前，然后是节点占位与基础配置自己的出站（同名以模板为准）
-	baseOutbounds, _ := root["outbounds"].([]interface{})
-	baseTags := map[string]bool{}
-	hasPlaceholder := false
-	for _, item := range baseOutbounds {
-		switch v := item.(type) {
-		case string:
-			if v == "__OUTBOUNDS__" {
-				hasPlaceholder = true
-			}
-		case map[string]interface{}:
-			if tag, _ := v["tag"].(string); tag != "" {
-				baseTags[tag] = true
-			}
+func (tr *universalTranslator) toSingBox() (string, error) {
+	final := ""
+	if tr.match != nil {
+		if strings.HasPrefix(strings.ToUpper(tr.match.policy), "REJECT") {
+			tr.warnf("sing-box 的兜底只能是出站，MATCH,%s 已去掉", tr.match.policy)
+		} else {
+			final = tr.match.policy
 		}
 	}
-	groupTags := map[string]bool{}
-	outbounds := make([]interface{}, 0, len(tr.groups)+len(baseOutbounds)+2)
+
+	// 出站：分组在前，然后是节点占位与直连
+	outbounds := make([]interface{}, 0, len(tr.groups)+2)
 	for _, g := range tr.groups {
-		groupTags[g.name] = true
-		outbounds = append(outbounds, tr.singBoxGroup(g, baseTags))
+		outbounds = append(outbounds, tr.singBoxGroup(g))
 	}
-	if !hasPlaceholder {
-		outbounds = append(outbounds, "__OUTBOUNDS__")
-	}
-	for _, item := range baseOutbounds {
-		if m, ok := item.(map[string]interface{}); ok {
-			if tag, _ := m["tag"].(string); groupTags[tag] {
-				tr.warnf("基础配置里的出站 %s 与模板分组同名，以模板为准", tag)
-				continue
-			}
-		}
-		outbounds = append(outbounds, item)
-	}
-	if !baseTags["DIRECT"] {
-		outbounds = append(outbounds, map[string]interface{}{"type": "direct", "tag": "DIRECT"})
-	}
-	root["outbounds"] = outbounds
-	if _, ok := root["endpoints"]; !ok {
-		root["endpoints"] = "__ENDPOINTS__"
-	}
+	outbounds = append(outbounds, "__OUTBOUNDS__", map[string]interface{}{"type": "direct", "tag": "DIRECT"})
 
-	route, _ := root["route"].(map[string]interface{})
-	if route == nil {
-		route = map[string]interface{}{}
+	// 路由规则：嗅探、DNS 劫持在前，模板的规则在后
+	rules := []interface{}{
+		map[string]interface{}{"action": "sniff"},
+		map[string]interface{}{"protocol": "dns", "action": "hijack-dns"},
 	}
-
-	// 规则：基础配置自己的在前（嗅探、DNS 劫持这类），模板的在后
-	baseRules, _ := route["rules"].([]interface{})
-	rules := append([]interface{}{}, baseRules...)
 	var translated []map[string]interface{}
 	for _, r := range tr.rules {
 		rule, err := tr.singBoxRule(r)
@@ -1466,60 +1239,65 @@ func (tr *universalTranslator) toSingBox(load TemplateLoader) (string, error) {
 	for _, rule := range translated {
 		rules = append(rules, rule)
 	}
-	if len(rules) > 0 {
-		route["rules"] = rules
+	route := map[string]interface{}{
+		"auto_detect_interface":   true,
+		"default_domain_resolver": map[string]interface{}{"server": "dns_local", "strategy": "prefer_ipv4"},
+		"rules":                   rules,
 	}
-	if tr.match != nil {
-		if strings.HasPrefix(strings.ToUpper(tr.match.policy), "REJECT") {
-			tr.warnf("sing-box 的兜底只能是出站，MATCH,%s 已去掉", tr.match.policy)
-		} else {
-			route["final"] = tr.match.policy
-		}
+	if final != "" {
+		route["final"] = final
 	}
 
-	// 规则集：被规则引用的，加上基础配置里（DNS 规则、路由规则）引用的
-	baseRefs := map[string]bool{}
-	collectSingBoxRuleSetRefs(route["rules"], baseRefs)
-	if dns, ok := root["dns"].(map[string]interface{}); ok {
-		collectSingBoxRuleSetRefs(dns["rules"], baseRefs)
-	}
-	templateSets := tr.usedRuleSets(baseRefs)
-	templateSetNames := map[string]bool{}
-	for _, rs := range templateSets {
-		templateSetNames[rs.name] = true
-	}
-	baseSets, _ := route["rule_set"].([]interface{})
-	baseSetTags := map[string]bool{}
-	sets := make([]interface{}, 0, len(baseSets)+len(templateSets))
-	for _, item := range baseSets {
-		if m, ok := item.(map[string]interface{}); ok {
-			tag, _ := m["tag"].(string)
-			if templateSetNames[tag] {
-				tr.warnf("基础配置里的规则集 %s 与模板同名，以模板为准", tag)
-				continue
+	dns := tr.singBoxDNS(final)
+	dnsRefs := map[string]bool{}
+	if dnsRules, ok := dns["rules"].([]interface{}); ok {
+		for _, item := range dnsRules {
+			if m, ok := item.(map[string]interface{}); ok {
+				if names, ok := m["rule_set"].([]interface{}); ok {
+					for _, n := range names {
+						if s, ok := n.(string); ok {
+							dnsRefs[s] = true
+						}
+					}
+				}
 			}
-			baseSetTags[tag] = true
 		}
-		sets = append(sets, item)
 	}
-	for _, rs := range templateSets {
+	var sets []interface{}
+	for _, rs := range tr.usedRuleSets(dnsRefs) {
 		entry := map[string]interface{}{"type": "remote", "tag": rs.name, "format": rs.format, "url": rs.url}
 		for k, v := range tr.ruleSetOptions(rs.name) {
 			entry[k] = v
 		}
 		sets = append(sets, entry)
 	}
-	for name := range baseRefs {
-		if !templateSetNames[name] && !baseSetTags[name] {
-			if reason, ok := tr.skippedSets[name]; ok {
-				tr.warnf("基础配置引用的规则集 %s %s", name, reason)
-			}
-		}
-	}
 	if len(sets) > 0 {
 		route["rule_set"] = sets
 	}
-	root["route"] = route
+
+	clashAPI := map[string]interface{}{
+		"external_controller":      "127.0.0.1:9090",
+		"external_ui":              "dashboard",
+		"external_ui_download_url": "https://github.com/Zephyruso/zashboard/archive/gh-pages.zip",
+	}
+	if final != "" && !strings.EqualFold(final, "DIRECT") {
+		clashAPI["external_ui_download_detour"] = final
+	}
+	root := map[string]interface{}{
+		"log":       map[string]interface{}{"level": "info", "timestamp": true},
+		"dns":       dns,
+		"endpoints": "__ENDPOINTS__",
+		"inbounds": []interface{}{map[string]interface{}{
+			"type": "tun", "tag": "tun-in", "address": []interface{}{"172.19.0.1/30"},
+			"auto_route": true, "strict_route": true, "stack": "system",
+		}},
+		"outbounds": outbounds,
+		"route":     route,
+		"experimental": map[string]interface{}{
+			"cache_file": map[string]interface{}{"enabled": true, "path": "cache.db"},
+			"clash_api":  clashAPI,
+		},
+	}
 
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -1531,7 +1309,7 @@ func (tr *universalTranslator) toSingBox(load TemplateLoader) (string, error) {
 	return buf.String(), nil
 }
 
-func (tr *universalTranslator) singBoxGroup(g *universalGroup, baseTags map[string]bool) map[string]interface{} {
+func (tr *universalTranslator) singBoxGroup(g *universalGroup) map[string]interface{} {
 	fields := tr.groupFields(g)
 	out := map[string]interface{}{"tag": g.name}
 	kind, _ := fields["kind"].(string)
@@ -1547,7 +1325,7 @@ func (tr *universalTranslator) singBoxGroup(g *universalGroup, baseTags map[stri
 	members, _ := stringArray(fields, "proxies")
 	outbounds := make([]interface{}, 0, len(members))
 	for _, m := range members {
-		if strings.HasPrefix(strings.ToUpper(m), "REJECT") && !baseTags[m] {
+		if strings.HasPrefix(strings.ToUpper(m), "REJECT") {
 			tr.warnf("分组 %s：sing-box 没有 %s 出站，已去掉", g.name, m)
 			continue
 		}
@@ -1704,32 +1482,6 @@ func singleSingBoxCondition(rule map[string]interface{}) (string, bool) {
 	return key, key != ""
 }
 
-func collectSingBoxRuleSetRefs(v interface{}, refs map[string]bool) {
-	switch value := v.(type) {
-	case []interface{}:
-		for _, item := range value {
-			collectSingBoxRuleSetRefs(item, refs)
-		}
-	case map[string]interface{}:
-		for k, item := range value {
-			if k == "rule_set" {
-				switch names := item.(type) {
-				case string:
-					refs[names] = true
-				case []interface{}:
-					for _, n := range names {
-						if s, ok := n.(string); ok {
-							refs[s] = true
-						}
-					}
-				}
-				continue
-			}
-			collectSingBoxRuleSetRefs(item, refs)
-		}
-	}
-}
-
 func wildcardToRegex(pattern string) string {
 	var b strings.Builder
 	b.WriteString("^")
@@ -1745,27 +1497,4 @@ func wildcardToRegex(pattern string) string {
 	}
 	b.WriteString("$")
 	return b.String()
-}
-
-// UniversalBaseNames 返回通用模板 [targets.<格式>] base 引用的基础配置名称；模板解析失败时返回 nil。
-func UniversalBaseNames(content string) []string {
-	t, err := parseUniversalTemplate(content)
-	if err != nil {
-		return nil
-	}
-	seen := map[string]struct{}{}
-	var names []string
-	for _, settings := range t.targets {
-		base, _ := settings["base"].(string)
-		base = strings.TrimSpace(base)
-		if base == "" {
-			continue
-		}
-		if _, ok := seen[base]; !ok {
-			seen[base] = struct{}{}
-			names = append(names, base)
-		}
-	}
-	sort.Strings(names)
-	return names
 }

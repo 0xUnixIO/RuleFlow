@@ -30,15 +30,32 @@ rules = [
   "FINAL,🚀 Proxy,dns-failed",
 ]
 
-[targets.surge]
-base = "surge-base"
+[dns]
+servers = ["https://223.5.5.5/dns-query", "223.6.6.6"]
+bootstrap = ["119.29.29.29"]
+proxy_servers = ["https://cloudflare-dns.com/dns-query"]
+system = ["corp.example", "+.intra.example"]
+real_ip = ["github.com"]
+
+[dns.hosts]
+"router.lan" = "192.168.1.1"
+"dns.alidns.com" = ["223.5.5.5", "223.6.6.6"]
+"*-local.corp.example" = "127.0.0.1"
+"cdn.example" = "cdn.example.cdn.cloudflare.net"
+
+[[dns.rules]]
+domain = "doh.pub"
+server = "119.29.29.29"
+
+[[dns.rules]]
+rule_set = "domestic"
+server = "https://doh.pub/dns-query"
+except = ["toml"]
 
 [targets.sing-box]
-base = "singbox-base"
 rule_set_options = { update_interval = "1d", http_client = { detour = "🚀 Proxy" } }
 
 [targets.mihomo]
-base = "mihomo-base"
 rule_set_options = { interval = 86400, path = "./ruleset/{name}.txt" }
 
 [[rule_sets]]
@@ -94,105 +111,26 @@ filter = '(?i)nyx'
 only = ["toml"]
 `
 
-const universalSurgeBase = `[General]
-loglevel = notify
-
-[Proxy]
-__NODES__
-
-[Proxy Group]
-🚀 Proxy = select, DIRECT
-📦 Extra = select, DIRECT
-
-[Rule]
-SRC-IP,192.168.100.178,DIRECT
-FINAL,DIRECT
-
-[MITM]
-hostname = example.com
-`
-
-const universalMihomoBase = `mixed-port: 7890
-dns:
-  enable: true
-  enhanced-mode: fake-ip
-proxy-groups:
-  - name: 📦 Extra
-    type: select
-    proxies: [DIRECT]
-rule-providers:
-  own:
-    type: http
-    behavior: classical
-    format: text
-    url: https://example.com/own.txt
-rules:
-  - RULE-SET,own,DIRECT
-  - MATCH,DIRECT
-`
-
-const universalSingBoxBase = `{
-  // 注释
-  "log": {"level": "warn"},
-  "dns": {
-    "servers": [{"type": "local", "tag": "local"}],
-    "rules": [{"rule_set": ["domestic"], "server": "local"}]
-  },
-  "endpoints": "__ENDPOINTS__",
-  "outbounds": ["__OUTBOUNDS__", {"type": "direct", "tag": "DIRECT"}, {"type": "block", "tag": "REJECT"}],
-  "route": {
-    "rules": [{"action": "sniff"}, {"protocol": "dns", "action": "hijack-dns"}],
-    "final": "DIRECT"
-  }
-}`
-
-func universalTestLoader(t *testing.T) TemplateLoader {
-	t.Helper()
-	bases := map[string][2]string{
-		"surge-base":   {universalSurgeBase, "surge"},
-		"mihomo-base":  {universalMihomoBase, "mihomo"},
-		"singbox-base": {universalSingBoxBase, "sing-box"},
-	}
-	return func(name string) (string, string, error) {
-		b, ok := bases[name]
-		if !ok {
-			return "", "", fmt.Errorf("没有这个模板")
-		}
-		return b[0], b[1], nil
-	}
-}
-
-func universalTestNodes() []*ProxyNode {
-	return []*ProxyNode{
-		{Protocol: "ss", Name: "🇺🇸 US 1", Server: "us.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
-		{Protocol: "ss", Name: "🇯🇵 JP 测试", Server: "jp.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
-		{Protocol: "ss", Name: "🇭🇰 HK 1", Server: "hk.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
-	}
-}
-
 func translateForTest(t *testing.T, target string) (string, []string) {
 	t.Helper()
-	out, warnings, err := TranslateUniversalTemplate(universalTestTemplate, target, UniversalOptions{Load: universalTestLoader(t)})
+	out, warnings, err := TranslateUniversalTemplate(universalTestTemplate, target)
 	if err != nil {
 		t.Fatalf("翻译 %s 失败: %v", target, err)
 	}
 	return out, warnings
 }
 
-func hasWarning(warnings []string, parts ...string) bool {
-	for _, w := range warnings {
-		ok := true
-		for _, p := range parts {
-			if !strings.Contains(w, p) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return true
-		}
+func buildForTarget(target, native string) (string, error) {
+	switch target {
+	case TargetTOML:
+		return BuildTOMLFromTemplateContent(universalTestNodes(), native)
+	case "surge":
+		return BuildSurgeFromTemplateContent(universalTestNodes(), native)
+	case "sing-box":
+		return BuildSingBoxFromTemplateContent(universalTestNodes(), native)
+	default:
+		return BuildYAMLFromTemplateContent(universalTestNodes(), native, target)
 	}
-	return false
 }
 
 func TestUniversalTemplateToTOML(t *testing.T) {
@@ -209,12 +147,14 @@ func TestUniversalTemplateToTOML(t *testing.T) {
 		`url = 'https://ruleset.skk.moe/List/domainset/cdn.conf'`,
 		`url = '/rulesets/need_direct?target=surge'`,
 		`name = "🧪 Lab"`,
+		`[dns]`,
+		`'doh.pub'`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("TOML 缺少 %s\n%s", want, out)
 		}
 	}
-	for _, unwanted := range []string{"🏠 Home", "AND,", "GEOIP", "SYSTEM", "targets", "unused", "only", "pre-matching", "no-resolve"} {
+	for _, unwanted := range []string{"🏠 Home", "AND,", "GEOIP", "SYSTEM", "targets", "unused", "only", "except", "pre-matching", "no-resolve", "doh.pub/dns-query"} {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("TOML 不应包含 %s\n%s", unwanted, out)
 		}
@@ -225,6 +165,379 @@ func TestUniversalTemplateToTOML(t *testing.T) {
 	if hasWarning(warnings, "🏠 Home") {
 		t.Errorf("指向被排除分组的规则应直接去掉，不用提示: %v", warnings)
 	}
+}
+
+func TestUniversalTemplateToSurge(t *testing.T) {
+	native, warnings := translateForTest(t, "surge")
+	out, err := BuildSurgeFromTemplateContent(universalTestNodes(), native)
+	if err != nil {
+		t.Fatalf("生成 Surge 失败: %v\n%s", err, native)
+	}
+	for _, want := range []string{
+		"[General]",
+		"always-real-ip = *.lan, *.local, corp.example, *.corp.example, intra.example, *.intra.example, github.com, *.github.com",
+		"dns-server = 119.29.29.29, 223.6.6.6, system",
+		"encrypted-dns-server = https://223.5.5.5/dns-query",
+		"🚀 Proxy = select, ⚡ Auto, 🏠 Home, 🇺🇸 US 1, 🇯🇵 JP 测试, 🇭🇰 HK 1",
+		"⚡ Auto = url-test, 🇺🇸 US 1, interval=600, url=http://cp.cloudflare.com/generate_204",
+		"🏠 Home = select, DIRECT",
+		"RULE-SET,/rulesets/wireguard_home?target=surge,🏠 Home,no-resolve",
+		"AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP",
+		"RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-drop.conf,REJECT-DROP,pre-matching",
+		"DOMAIN-SET,https://ruleset.skk.moe/List/domainset/cdn.conf,🚀 Proxy,extended-matching",
+		"RULE-SET,SYSTEM,DIRECT",
+		"GEOIP,CN,DIRECT,no-resolve",
+		"FINAL,🚀 Proxy,dns-failed",
+		"[Host]\ncdn.example = cdn.example.cdn.cloudflare.net\ndns.alidns.com = 223.5.5.5, 223.6.6.6\nrouter.lan = 192.168.1.1\n*-local.corp.example = 127.0.0.1\n" +
+			"corp.example = server:system\n*.corp.example = server:system\nintra.example = server:system\n*.intra.example = server:system\n" +
+			"doh.pub = server:119.29.29.29\n" +
+			"RULE-SET:https://ruleset.skk.moe/List/non_ip/domestic.conf = server:https://doh.pub/dns-query\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("Surge 缺少 %q\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "🧪 Lab") || strings.Contains(out, "[MITM]") || strings.Count(out, "FINAL,") != 1 {
+		t.Errorf("Surge 输出有不该有的内容\n%s", out)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("Surge 不应有提示: %v", warnings)
+	}
+}
+
+func TestUniversalTemplateToMihomo(t *testing.T) {
+	native, warnings := translateForTest(t, TargetMihomo)
+	out, err := BuildYAMLFromTemplateContent(universalTestNodes(), native, TargetMihomo)
+	if err != nil {
+		t.Fatalf("生成 mihomo 失败: %v\n%s", err, native)
+	}
+	var cfg struct {
+		Port int `yaml:"port"`
+		DNS  struct {
+			Mode       string    `yaml:"enhanced-mode"`
+			Filter     []string  `yaml:"fake-ip-filter"`
+			Default    []string  `yaml:"default-nameserver"`
+			Nameserver []string  `yaml:"nameserver"`
+			UseHosts   bool      `yaml:"use-hosts"`
+			Policy     yaml.Node `yaml:"nameserver-policy"`
+		} `yaml:"dns"`
+		Hosts     map[string]interface{}            `yaml:"hosts"`
+		Groups    []map[string]interface{}          `yaml:"proxy-groups"`
+		Providers map[string]map[string]interface{} `yaml:"rule-providers"`
+		Rules     []string                          `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Port != 7890 || cfg.DNS.Mode != "fake-ip" || !cfg.DNS.UseHosts {
+		t.Errorf("内置设置不对\n%s", out)
+	}
+	if got := strings.Join(cfg.DNS.Filter, " "); got != "+.lan +.local +.corp.example +.intra.example +.github.com" {
+		t.Errorf("fake-ip-filter 不对: %s", got)
+	}
+	if fmt.Sprint(cfg.DNS.Default) != "[119.29.29.29]" || fmt.Sprint(cfg.DNS.Nameserver) != "[https://223.5.5.5/dns-query 223.6.6.6]" {
+		t.Errorf("DNS 服务器不对: %v %v", cfg.DNS.Default, cfg.DNS.Nameserver)
+	}
+	var policy []string
+	for i := 0; i+1 < len(cfg.DNS.Policy.Content); i += 2 {
+		policy = append(policy, cfg.DNS.Policy.Content[i].Value+"="+cfg.DNS.Policy.Content[i+1].Value)
+	}
+	if got := strings.Join(policy, " "); got != "+.corp.example=system +.intra.example=system doh.pub=119.29.29.29 rule-set:domestic=https://doh.pub/dns-query" {
+		t.Errorf("nameserver-policy 不对: %s", got)
+	}
+	if len(cfg.Hosts) != 2 || cfg.Hosts["router.lan"] != "192.168.1.1" {
+		t.Errorf("hosts 不对: %v", cfg.Hosts)
+	}
+	if !hasWarning(warnings, "cdn.example", "另一个域名") || !hasWarning(warnings, "*-local.corp.example", "整段通配") {
+		t.Errorf("缺少 hosts 提示: %v", warnings)
+	}
+	wantRules := []string{
+		"RULE-SET,home,🏠 Home,no-resolve",
+		"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+		"RULE-SET,reject_drop,REJECT-DROP",
+		"RULE-SET,cdn_domainset,🚀 Proxy",
+		"DOMAIN-SUFFIX,stripe.com,🚀 Proxy",
+		"DOMAIN-SUFFIX,stripecdn.com,🚀 Proxy",
+		"RULE-SET,need_direct,DIRECT",
+		"RULE-SET,domestic,DIRECT",
+		"GEOIP,CN,DIRECT,no-resolve",
+		"RULE-SET,china_ip,DIRECT",
+		"MATCH,🚀 Proxy",
+	}
+	if strings.Join(cfg.Rules, "\n") != strings.Join(wantRules, "\n") {
+		t.Errorf("规则不对\n得到:\n%s\n期望:\n%s", strings.Join(cfg.Rules, "\n"), strings.Join(wantRules, "\n"))
+	}
+	checkProvider := func(name, behavior, url string) {
+		p, ok := cfg.Providers[name]
+		if !ok {
+			t.Errorf("缺少规则集 %s", name)
+			return
+		}
+		if p["behavior"] != behavior || p["url"] != url || p["format"] != "text" {
+			t.Errorf("规则集 %s 不对: %v", name, p)
+		}
+	}
+	checkProvider("cdn_domainset", "domain", "https://ruleset.skk.moe/Clash/domainset/cdn.txt")
+	checkProvider("china_ip", "ipcidr", "https://ruleset.skk.moe/Clash/ip/china_ip.txt")
+	checkProvider("need_direct", "classical", "/rulesets/need_direct?target=clash-classical")
+	if cfg.Providers["domestic"]["path"] != "./ruleset/domestic.txt" || cfg.Providers["domestic"]["interval"] != 86400 {
+		t.Errorf("rule_set_options 没生效: %v", cfg.Providers["domestic"])
+	}
+	if _, ok := cfg.Providers["unused"]; ok {
+		t.Errorf("没被引用的规则集不应输出")
+	}
+	groups := map[string]map[string]interface{}{}
+	for _, g := range cfg.Groups {
+		groups[g["name"].(string)] = g
+	}
+	if groups["🏠 Home"]["hidden"] != true {
+		t.Errorf("分组专属字段没生效: %v", groups["🏠 Home"])
+	}
+	if fmt.Sprint(groups["⚡ Auto"]["proxies"]) != "[🇺🇸 US 1]" {
+		t.Errorf("filter / exclude-filter 不对: %v", groups["⚡ Auto"]["proxies"])
+	}
+	if _, ok := groups["🧪 Lab"]; ok {
+		t.Errorf("only = toml 的分组不应出现")
+	}
+	if hasWarning(warnings, "GEOIP") {
+		t.Errorf("mihomo 支持 GEOIP: %v", warnings)
+	}
+}
+
+func TestUniversalTemplateToStash(t *testing.T) {
+	native, warnings := translateForTest(t, "stash")
+	out, err := BuildYAMLFromTemplateContent(universalTestNodes(), native, "stash")
+	if err != nil {
+		t.Fatalf("生成 Stash 失败: %v\n%s", err, native)
+	}
+	if !strings.Contains(out, "RULE-SET,reject_drop,REJECT-DROP") || strings.Contains(out, "hidden") || strings.Contains(out, "rule-set:") {
+		t.Errorf("Stash 输出不对\n%s", out)
+	}
+	if !hasWarning(warnings, "Stash 不支持按规则集指定 DNS") {
+		t.Errorf("缺少提示: %v", warnings)
+	}
+}
+
+func TestUniversalTemplateToSingBox(t *testing.T) {
+	native, warnings := translateForTest(t, "sing-box")
+	out, err := BuildSingBoxFromTemplateContent(universalTestNodes(), native)
+	if err != nil {
+		t.Fatalf("生成 sing-box 失败: %v\n%s", err, native)
+	}
+	var cfg map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	route := cfg["route"].(map[string]interface{})
+	if route["final"] != "🚀 Proxy" {
+		t.Errorf("final 不对: %v", route["final"])
+	}
+	rules, _ := json.Marshal(route["rules"])
+	for _, want := range []string{
+		`{"action":"sniff"}`,
+		`{"action":"hijack-dns","protocol":"dns"}`,
+		`{"outbound":"🏠 Home","rule_set":["home"]}`,
+		`{"action":"reject","mode":"and","no_drop":true,"rules":[{"network":["udp"]},{"port":[443]}],"type":"logical"}`,
+		`{"action":"reject","method":"drop","rule_set":["reject_drop"]}`,
+		`{"domain_suffix":["stripe.com","stripecdn.com"],"outbound":"🚀 Proxy"}`,
+		// SYSTEM、GEOIP 去掉后三条相邻，合并成一条
+		`{"outbound":"DIRECT","rule_set":["need_direct","domestic","china_ip"]}`,
+	} {
+		if !strings.Contains(string(rules), want) {
+			t.Errorf("sing-box 规则缺少 %s\n%s", want, rules)
+		}
+	}
+
+	dns := cfg["dns"].(map[string]interface{})
+	servers, _ := json.Marshal(dns["servers"])
+	for _, want := range []string{
+		`{"tag":"dns_local","type":"local"}`,
+		`{"server":"119.29.29.29","tag":"dns_bootstrap","type":"udp"}`,
+		`{"server":"223.5.5.5","tag":"dns_direct","type":"https"}`,
+		`{"detour":"🚀 Proxy","domain_resolver":"dns_bootstrap","server":"cloudflare-dns.com","tag":"dns_proxy","type":"https"}`,
+		`{"predefined":{"dns.alidns.com":["223.5.5.5","223.6.6.6"],"router.lan":["192.168.1.1"]},"tag":"dns_hosts","type":"hosts"}`,
+		`{"domain_resolver":"dns_bootstrap","server":"doh.pub","tag":"dns_rule_2","type":"https"}`,
+	} {
+		if !strings.Contains(string(servers), want) {
+			t.Errorf("sing-box DNS 服务器缺少 %s\n%s", want, servers)
+		}
+	}
+	dnsRules, _ := json.Marshal(dns["rules"])
+	wantDNSRules := `[{"domain":["dns.alidns.com","router.lan"],"server":"dns_hosts"},` +
+		`{"domain_suffix":["corp.example","intra.example"],"server":"dns_local"},` +
+		`{"domain":["doh.pub"],"server":"dns_bootstrap"},` +
+		`{"rule_set":["domestic"],"server":"dns_rule_2"},` +
+		`{"rule_set":["home","cdn_domainset"],"server":"dns_proxy"},` +
+		`{"domain_suffix":["stripe.com","stripecdn.com"],"server":"dns_proxy"},` +
+		`{"rule_set":["need_direct","domestic"],"server":"dns_direct"}]`
+	if string(dnsRules) != wantDNSRules {
+		t.Errorf("sing-box DNS 规则不对\n得到: %s\n期望: %s", dnsRules, wantDNSRules)
+	}
+	if dns["final"] != "dns_proxy" {
+		t.Errorf("DNS 兜底不对: %v", dns["final"])
+	}
+
+	sets := map[string]map[string]interface{}{}
+	for _, item := range route["rule_set"].([]interface{}) {
+		m := item.(map[string]interface{})
+		sets[m["tag"].(string)] = m
+	}
+	if sets["cdn_domainset"]["url"] != "https://ruleset.skk.moe/sing-box/domainset/cdn.json" || sets["cdn_domainset"]["format"] != "source" {
+		t.Errorf("skk 规则集不对: %v", sets["cdn_domainset"])
+	}
+	if sets["need_direct"]["format"] != "binary" || sets["need_direct"]["url"] != "/rulesets/need_direct?target=sing-box" {
+		t.Errorf("本服务规则集不对: %v", sets["need_direct"])
+	}
+	if sets["domestic"]["update_interval"] != "1d" {
+		t.Errorf("rule_set_options 没生效: %v", sets["domestic"])
+	}
+	if _, ok := sets["unused"]; ok {
+		t.Errorf("没被引用的规则集不应输出")
+	}
+	outbounds := map[string]map[string]interface{}{}
+	for _, item := range cfg["outbounds"].([]interface{}) {
+		m := item.(map[string]interface{})
+		outbounds[m["tag"].(string)] = m
+	}
+	auto := outbounds["⚡ Auto"]
+	if auto["type"] != "urltest" || auto["interval"] != "10m" || fmt.Sprint(auto["outbounds"]) != "[🇺🇸 US 1]" {
+		t.Errorf("url-test 分组不对: %v", auto)
+	}
+	if _, ok := outbounds["🇺🇸 US 1"]; !ok {
+		t.Errorf("节点没写进出站")
+	}
+	if !hasWarning(warnings, "GEOIP") || !hasWarning(warnings, "SYSTEM") || !hasWarning(warnings, "cdn.example", "另一个域名") {
+		t.Errorf("缺少提示: %v", warnings)
+	}
+}
+
+// 没写 [dns] 时，各格式用内置的设置也能生成完整配置。
+func TestUniversalTemplateBuiltinSettings(t *testing.T) {
+	tpl := `rules = ["DOMAIN,example.com,🚀 Proxy", "MATCH,DIRECT"]
+[[groups]]
+name = "🚀 Proxy"
+proxies = ["__NODES__"]
+`
+	wants := map[string][]string{
+		TargetTOML: {"example.com"},
+		"surge":    {"dns-server = 223.5.5.5, 119.29.29.29, system", "encrypted-dns-server = https://223.5.5.5/dns-query, https://doh.pub/dns-query", "US 1"},
+		"mihomo":   {"enhanced-mode: fake-ip", "- https://doh.pub/dns-query", "US 1"},
+		"stash":    {"enhanced-mode: fake-ip", "US 1"},
+		"sing-box": {`"final": "dns_direct"`, `"tag": "dns_direct"`, "US 1"},
+	}
+	for _, target := range UniversalCheckTargets {
+		native, warnings, err := TranslateUniversalTemplate(tpl, target)
+		if err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		if len(warnings) > 0 {
+			t.Errorf("%s 不应有提示: %v", target, warnings)
+		}
+		out, err := buildForTarget(target, native)
+		if err != nil {
+			t.Fatalf("%s 生成失败: %v\n%s", target, err, native)
+		}
+		for _, want := range wants[target] {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s 缺少 %q\n%s", target, want, out)
+			}
+		}
+		// 兜底直连时不需要经代理的 DNS
+		if target == "sing-box" && strings.Contains(out, "dns_proxy") {
+			t.Errorf("兜底直连时不应有 dns_proxy\n%s", out)
+		}
+	}
+}
+
+// 旧写法 [targets.<格式>] base 不再使用，只提示，不报错。
+func TestUniversalTemplateLegacyBaseIgnored(t *testing.T) {
+	tpl := "rules = [\"MATCH,DIRECT\"]\n[targets.surge]\nbase = \"Surge 基础\"\n[targets.mihomo]\nbase = \"Stash 基础\"\n"
+	native, warnings, err := TranslateUniversalTemplate(tpl, "surge")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasWarning(warnings, "基础配置已取消", "mihomo、surge") || !strings.Contains(native, "[General]") {
+		t.Errorf("旧写法处理不对: %v\n%s", warnings, native)
+	}
+}
+
+func TestUniversalTemplateErrors(t *testing.T) {
+	cases := map[string]string{
+		"不认识":                  "[targets.clash]\nrule_set_options = {}\n",
+		"可用：rule_set_options":  "[targets.surge]\nbasic = \"x\"\n",
+		"source":               "[[rule_sets]]\nname = \"a\"\nsource = \"github:x\"\n",
+		"重复声明":                 "[[rule_sets]]\nname = \"a\"\nurl = \"https://a\"\n[[rule_sets]]\nname = \"a\"\nurl = \"https://b\"\n",
+		"kind":                 "[[groups]]\nname = \"g\"\nkind = \"relay\"\n",
+		"组合规则":                 "rules = [\"AND,(DOMAIN,a),DIRECT\"]\n",
+		"缺少策略":                 "rules = [\"DOMAIN,a\"]\n",
+		"不认识的字段":               "rules = [{ rule = \"DOMAIN,a,DIRECT\", on = \"surge\" }]\n",
+		"dns 里不认识的字段 server":   "[dns]\nserver = \"1.1.1.1\"\n",
+		"DNS 服务器":              "[dns]\nservers = [\"udp://1.1.1.1\"]\n",
+		"dns.bootstrap 只能写 IP": "[dns]\nbootstrap = [\"https://1.1.1.1/dns-query\"]\n",
+		"dns.servers 不能为空":     "[dns]\nservers = []\n",
+		"缺少 server":            "[[dns.rules]]\ndomain = \"a.com\"\n",
+		"要写 domain":            "[[dns.rules]]\nserver = \"system\"\n",
+		"只能写 IP、IP 数组或一个域名": "[dns.hosts]\n\"a.com\" = [\"1.1.1.1\", \"b.com\"]\n",
+	}
+	for want, tpl := range cases {
+		_, _, err := TranslateUniversalTemplate(tpl, "surge")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: 期望错误包含 %q，得到 %v", tpl, want, err)
+		}
+	}
+}
+
+// DNS 规则引用的规则集：没声明、或这个格式用不了的，去掉并提示；只被 DNS 规则引用的也要输出。
+func TestUniversalTemplateDNSRuleSets(t *testing.T) {
+	tpl := `rules = ["MATCH,DIRECT"]
+[[rule_sets]]
+name = "alibaba"
+url = "https://example.com/alibaba.conf"
+[[dns.rules]]
+rule_set = ["alibaba", "missing"]
+server = "https://dns.alidns.com/dns-query"
+`
+	native, warnings, err := TranslateUniversalTemplate(tpl, TargetMihomo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(native, "rule-set:alibaba") || !strings.Contains(native, "url: https://example.com/alibaba.conf") {
+		t.Errorf("DNS 规则引用的规则集要输出\n%s", native)
+	}
+	if !hasWarning(warnings, "missing", "没有声明") {
+		t.Errorf("缺少提示: %v", warnings)
+	}
+	native, warnings, err = TranslateUniversalTemplate(tpl, "sing-box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(native, "alibaba") || !hasWarning(warnings, "alibaba", "sing-box 读不了") {
+		t.Errorf("sing-box 用不了 Surge 格式的列表: %v\n%s", warnings, native)
+	}
+}
+
+func universalTestNodes() []*ProxyNode {
+	return []*ProxyNode{
+		{Protocol: "ss", Name: "🇺🇸 US 1", Server: "us.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
+		{Protocol: "ss", Name: "🇯🇵 JP 测试", Server: "jp.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
+		{Protocol: "ss", Name: "🇭🇰 HK 1", Server: "hk.example.com", Port: 8388, Options: map[string]interface{}{"cipher": "aes-128-gcm", "password": "x"}},
+	}
+}
+
+func hasWarning(warnings []string, parts ...string) bool {
+	for _, w := range warnings {
+		ok := true
+		for _, p := range parts {
+			if !strings.Contains(w, p) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 // 没有用到通用写法的 TOML 模板，经过翻译后的输出与直接生成完全相同。
@@ -257,7 +570,7 @@ filter = '^(?!.*测试)'
 	if err != nil {
 		t.Fatal(err)
 	}
-	native, warnings, err := TranslateUniversalTemplate(plain, TargetTOML, UniversalOptions{})
+	native, warnings, err := TranslateUniversalTemplate(plain, TargetTOML)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,260 +586,20 @@ filter = '^(?!.*测试)'
 	}
 }
 
-func TestUniversalTemplateToSurge(t *testing.T) {
-	native, warnings := translateForTest(t, "surge")
-	out, err := BuildSurgeFromTemplateContent(universalTestNodes(), native)
-	if err != nil {
-		t.Fatalf("生成 Surge 失败: %v\n%s", err, native)
-	}
-	for _, want := range []string{
-		"🚀 Proxy = select, ⚡ Auto, 🏠 Home, 🇺🇸 US 1, 🇯🇵 JP 测试, 🇭🇰 HK 1",
-		"⚡ Auto = url-test, 🇺🇸 US 1, interval=600, url=http://cp.cloudflare.com/generate_204",
-		"🏠 Home = select, DIRECT",
-		"📦 Extra = select, DIRECT",
-		"RULE-SET,/rulesets/wireguard_home?target=surge,🏠 Home,no-resolve",
-		"AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP",
-		"RULE-SET,https://ruleset.skk.moe/List/non_ip/reject-drop.conf,REJECT-DROP,pre-matching",
-		"DOMAIN-SET,https://ruleset.skk.moe/List/domainset/cdn.conf,🚀 Proxy,extended-matching",
-		"RULE-SET,SYSTEM,DIRECT",
-		"GEOIP,CN,DIRECT,no-resolve",
-		"FINAL,🚀 Proxy,dns-failed",
-		"[MITM]",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("Surge 缺少 %q\n%s", want, out)
-		}
-	}
-	if strings.Contains(out, "🧪 Lab") || strings.Contains(out, "FINAL,DIRECT") || strings.Contains(out, "🚀 Proxy = select, DIRECT") {
-		t.Errorf("Surge 输出有不该有的内容\n%s", out)
-	}
-	// 基础配置自己的规则在模板规则之前
-	if strings.Index(out, "SRC-IP,192.168.100.178") > strings.Index(out, "RULE-SET,/rulesets/wireguard_home") {
-		t.Errorf("基础配置的规则应在前\n%s", out)
-	}
-	if !hasWarning(warnings, "🚀 Proxy", "以模板为准") {
-		t.Errorf("缺少同名分组提示: %v", warnings)
-	}
-}
-
-func TestUniversalTemplateToMihomo(t *testing.T) {
-	native, warnings := translateForTest(t, TargetMihomo)
-	out, err := BuildYAMLFromTemplateContent(universalTestNodes(), native, TargetMihomo)
-	if err != nil {
-		t.Fatalf("生成 mihomo 失败: %v\n%s", err, native)
-	}
-	var cfg struct {
-		MixedPort int                               `yaml:"mixed-port"`
-		Groups    []map[string]interface{}          `yaml:"proxy-groups"`
-		Providers map[string]map[string]interface{} `yaml:"rule-providers"`
-		Rules     []string                          `yaml:"rules"`
-	}
-	if err := yaml.Unmarshal([]byte(out), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.MixedPort != 7890 {
-		t.Errorf("基础配置的设置丢了\n%s", out)
-	}
-	wantRules := []string{
-		"RULE-SET,own,DIRECT",
-		"RULE-SET,home,🏠 Home,no-resolve",
-		"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
-		"RULE-SET,reject_drop,REJECT-DROP",
-		"RULE-SET,cdn_domainset,🚀 Proxy",
-		"DOMAIN-SUFFIX,stripe.com,🚀 Proxy",
-		"DOMAIN-SUFFIX,stripecdn.com,🚀 Proxy",
-		"RULE-SET,need_direct,DIRECT",
-		"RULE-SET,domestic,DIRECT",
-		"GEOIP,CN,DIRECT,no-resolve",
-		"RULE-SET,china_ip,DIRECT",
-		"MATCH,🚀 Proxy",
-	}
-	if strings.Join(cfg.Rules, "\n") != strings.Join(wantRules, "\n") {
-		t.Errorf("规则不对\n得到:\n%s\n期望:\n%s", strings.Join(cfg.Rules, "\n"), strings.Join(wantRules, "\n"))
-	}
-	checkProvider := func(name, behavior, url string) {
-		p, ok := cfg.Providers[name]
-		if !ok {
-			t.Errorf("缺少规则集 %s", name)
-			return
-		}
-		if p["behavior"] != behavior || p["url"] != url || p["format"] != "text" {
-			t.Errorf("规则集 %s 不对: %v", name, p)
-		}
-	}
-	checkProvider("cdn_domainset", "domain", "https://ruleset.skk.moe/Clash/domainset/cdn.txt")
-	checkProvider("china_ip", "ipcidr", "https://ruleset.skk.moe/Clash/ip/china_ip.txt")
-	checkProvider("need_direct", "classical", "/rulesets/need_direct?target=clash-classical")
-	checkProvider("own", "classical", "https://example.com/own.txt")
-	if cfg.Providers["domestic"]["path"] != "./ruleset/domestic.txt" || cfg.Providers["domestic"]["interval"] != 86400 {
-		t.Errorf("rule_set_options 没生效: %v", cfg.Providers["domestic"])
-	}
-	if _, ok := cfg.Providers["unused"]; ok {
-		t.Errorf("没被引用的规则集不应输出")
-	}
-	groups := map[string]map[string]interface{}{}
-	for _, g := range cfg.Groups {
-		groups[g["name"].(string)] = g
-	}
-	if groups["🏠 Home"]["hidden"] != true {
-		t.Errorf("分组专属字段没生效: %v", groups["🏠 Home"])
-	}
-	if fmt.Sprint(groups["⚡ Auto"]["proxies"]) != "[🇺🇸 US 1]" {
-		t.Errorf("filter / exclude-filter 不对: %v", groups["⚡ Auto"]["proxies"])
-	}
-	if _, ok := groups["📦 Extra"]; !ok {
-		t.Errorf("基础配置的分组丢了")
-	}
-	if _, ok := groups["🧪 Lab"]; ok {
-		t.Errorf("only = toml 的分组不应出现")
-	}
-	if hasWarning(warnings, "GEOIP") {
-		t.Errorf("mihomo 支持 GEOIP: %v", warnings)
-	}
-}
-
-func TestUniversalTemplateToStashUsesMihomoBaseOnlyWhenNamed(t *testing.T) {
-	native, _ := translateForTest(t, "stash")
-	if strings.Contains(native, "mixed-port") {
-		t.Errorf("stash 没有指定基础配置，不应用 mihomo 的\n%s", native)
-	}
-	out, err := BuildYAMLFromTemplateContent(universalTestNodes(), native, "stash")
-	if err != nil {
-		t.Fatalf("生成 Stash 失败: %v\n%s", err, native)
-	}
-	if !strings.Contains(out, "RULE-SET,reject_drop,REJECT-DROP") || strings.Contains(out, "hidden") {
-		t.Errorf("Stash 输出不对\n%s", out)
-	}
-}
-
-func TestUniversalTemplateToSingBox(t *testing.T) {
-	native, warnings := translateForTest(t, "sing-box")
-	out, err := BuildSingBoxFromTemplateContent(universalTestNodes(), native)
-	if err != nil {
-		t.Fatalf("生成 sing-box 失败: %v\n%s", err, native)
-	}
-	var cfg map[string]interface{}
-	if err := json.Unmarshal([]byte(out), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	route := cfg["route"].(map[string]interface{})
-	if route["final"] != "🚀 Proxy" {
-		t.Errorf("final 不对: %v", route["final"])
-	}
-	rules, _ := json.Marshal(route["rules"])
-	for _, want := range []string{
-		`{"action":"sniff"}`,
-		`{"outbound":"🏠 Home","rule_set":["home"]}`,
-		`{"action":"reject","mode":"and","no_drop":true,"rules":[{"network":["udp"]},{"port":[443]}],"type":"logical"}`,
-		`{"action":"reject","method":"drop","rule_set":["reject_drop"]}`,
-		`{"domain_suffix":["stripe.com","stripecdn.com"],"outbound":"🚀 Proxy"}`,
-		// SYSTEM、GEOIP 去掉后三条相邻，合并成一条
-		`{"outbound":"DIRECT","rule_set":["need_direct","domestic","china_ip"]}`,
-	} {
-		if !strings.Contains(string(rules), want) {
-			t.Errorf("sing-box 规则缺少 %s\n%s", want, rules)
-		}
-	}
-	sets := map[string]map[string]interface{}{}
-	for _, item := range route["rule_set"].([]interface{}) {
-		m := item.(map[string]interface{})
-		sets[m["tag"].(string)] = m
-	}
-	if sets["cdn_domainset"]["url"] != "https://ruleset.skk.moe/sing-box/domainset/cdn.json" || sets["cdn_domainset"]["format"] != "source" {
-		t.Errorf("skk 规则集不对: %v", sets["cdn_domainset"])
-	}
-	if sets["need_direct"]["format"] != "binary" || sets["need_direct"]["url"] != "/rulesets/need_direct?target=sing-box" {
-		t.Errorf("本服务规则集不对: %v", sets["need_direct"])
-	}
-	if sets["domestic"]["update_interval"] != "1d" {
-		t.Errorf("rule_set_options 没生效: %v", sets["domestic"])
-	}
-	if _, ok := sets["unused"]; ok {
-		t.Errorf("没被引用的规则集不应输出")
-	}
-	outbounds := map[string]map[string]interface{}{}
-	for _, item := range cfg["outbounds"].([]interface{}) {
-		m := item.(map[string]interface{})
-		outbounds[m["tag"].(string)] = m
-	}
-	auto := outbounds["⚡ Auto"]
-	if auto["type"] != "urltest" || auto["interval"] != "10m" || fmt.Sprint(auto["outbounds"]) != "[🇺🇸 US 1]" {
-		t.Errorf("url-test 分组不对: %v", auto)
-	}
-	if _, ok := outbounds["🇺🇸 US 1"]; !ok {
-		t.Errorf("节点没写进出站")
-	}
-	if !hasWarning(warnings, "GEOIP") || !hasWarning(warnings, "SYSTEM") {
-		t.Errorf("缺少提示: %v", warnings)
-	}
-}
-
-func TestUniversalTemplateDefaultBases(t *testing.T) {
-	tpl := `rules = ["DOMAIN,example.com,🚀 Proxy", "MATCH,DIRECT"]
-[[groups]]
-name = "🚀 Proxy"
-proxies = ["__NODES__"]
-`
-	for _, target := range UniversalCheckTargets {
-		native, _, err := TranslateUniversalTemplate(tpl, target, UniversalOptions{})
-		if err != nil {
-			t.Fatalf("%s: %v", target, err)
-		}
-		var out string
-		switch target {
-		case TargetTOML:
-			out, err = BuildTOMLFromTemplateContent(universalTestNodes(), native)
-		case "surge":
-			out, err = BuildSurgeFromTemplateContent(universalTestNodes(), native)
-		case "sing-box":
-			out, err = BuildSingBoxFromTemplateContent(universalTestNodes(), native)
-		default:
-			out, err = BuildYAMLFromTemplateContent(universalTestNodes(), native, target)
-		}
-		if err != nil {
-			t.Fatalf("%s 生成失败: %v\n%s", target, err, native)
-		}
-		// TOML 只写得出 anytls、ss2022 等节点，测试节点写不进去
-		if !strings.Contains(out, "example.com") || (target != TargetTOML && !strings.Contains(out, "US 1")) {
-			t.Errorf("%s 输出不完整\n%s", target, out)
-		}
-	}
-}
-
-func TestUniversalTemplateErrors(t *testing.T) {
-	cases := map[string]string{
-		"不认识":        "[targets.clash]\nbase = \"x\"\n",
-		"不能用于 surge": "[targets.surge]\nbase = \"mihomo-base\"\n",
-		"没有这个模板":     "[targets.surge]\nbase = \"missing\"\n",
-		"source":     "[[rule_sets]]\nname = \"a\"\nsource = \"github:x\"\n",
-		"重复声明":       "[[rule_sets]]\nname = \"a\"\nurl = \"https://a\"\n[[rule_sets]]\nname = \"a\"\nurl = \"https://b\"\n",
-		"kind":       "[[groups]]\nname = \"g\"\nkind = \"relay\"\n",
-		"组合规则":       "rules = [\"AND,(DOMAIN,a),DIRECT\"]\n",
-		"缺少策略":       "rules = [\"DOMAIN,a\"]\n",
-		"不认识的字段":     "rules = [{ rule = \"DOMAIN,a,DIRECT\", on = \"surge\" }]\n",
-	}
-	for want, tpl := range cases {
-		_, _, err := TranslateUniversalTemplate(tpl, "surge", UniversalOptions{Load: universalTestLoader(t)})
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: 期望错误包含 %q，得到 %v", tpl, want, err)
-		}
-	}
-}
-
 func TestUniversalTemplateRawURLRuleSetSkippedForSingBox(t *testing.T) {
 	tpl := `rules = ["RULE-SET,custom,DIRECT", "MATCH,DIRECT"]
 [[rule_sets]]
 name = "custom"
 url = "https://example.com/list.conf"
 `
-	native, warnings, err := TranslateUniversalTemplate(tpl, "sing-box", UniversalOptions{})
+	native, warnings, err := TranslateUniversalTemplate(tpl, "sing-box")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(native, "example.com") || !hasWarning(warnings, "custom", "sing-box 读不了") {
 		t.Errorf("sing-box 不应使用 Surge 格式的规则列表: %v\n%s", warnings, native)
 	}
-	surge, _, err := TranslateUniversalTemplate(tpl, "surge", UniversalOptions{})
+	surge, _, err := TranslateUniversalTemplate(tpl, "surge")
 	if err != nil || !strings.Contains(surge, "RULE-SET,https://example.com/list.conf,DIRECT") {
 		t.Errorf("Surge 应原样使用: %v\n%s", err, surge)
 	}
@@ -585,7 +658,7 @@ func TestReferenceTOMLTemplateBuildsForAllTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, target := range UniversalCheckTargets {
-		native, _, err := TranslateUniversalTemplate(string(data), target, UniversalOptions{})
+		native, _, err := TranslateUniversalTemplate(string(data), target)
 		if err != nil {
 			t.Fatalf("%s: %v", target, err)
 		}
@@ -605,27 +678,37 @@ func TestReferenceTOMLTemplateBuildsForAllTargets(t *testing.T) {
 	}
 }
 
-// 配置策略指定的基础配置优先于模板里写的。
-func TestUniversalTemplateBaseOverride(t *testing.T) {
-	load := universalTestLoader(t)
-	native, _, err := TranslateUniversalTemplate(universalTestTemplate, "stash", UniversalOptions{Load: load, Base: "mihomo-base"})
+// 本服务的规则集给 mihomo 时按 behavior 选导出格式；只有 IP 段的不用来选 DNS。
+func TestUniversalTemplateRuleFlowSourceBehavior(t *testing.T) {
+	tpl := `rules = ["RULE-SET,china_ip,DIRECT", "RULE-SET,own,DIRECT", "MATCH,🚀 Proxy"]
+[[rule_sets]]
+name = "china_ip"
+source = "ruleflow:china_ip"
+behavior = "ipcidr"
+[[rule_sets]]
+name = "own"
+source = "ruleflow:own"
+[[groups]]
+name = "🚀 Proxy"
+proxies = ["__NODES__"]
+`
+	native, _, err := TranslateUniversalTemplate(tpl, TargetMihomo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(native, "mixed-port: 7890") {
-		t.Errorf("没有用策略指定的基础配置\n%s", native)
+	if !strings.Contains(native, "url: /rulesets/china_ip?target=clash-ipcidr") || !strings.Contains(native, "url: /rulesets/own?target=clash-classical") {
+		t.Errorf("导出格式不对\n%s", native)
 	}
-	if _, _, err := TranslateUniversalTemplate(universalTestTemplate, "surge", UniversalOptions{Load: load, Base: "singbox-base"}); err == nil || !strings.Contains(err.Error(), "不能用于 surge") {
-		t.Errorf("格式不符的基础配置应报错: %v", err)
+	native, _, err = TranslateUniversalTemplate(tpl, "sing-box")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestUniversalBaseNames(t *testing.T) {
-	got := UniversalBaseNames("[targets.surge]\nbase = \"S\"\n[targets.mihomo]\nbase = \"Y\"\n[targets.stash]\nbase = \"Y\"\n[targets.sing-box]\nrule_set_options = { a = 1 }\n")
-	if fmt.Sprint(got) != "[S Y]" {
-		t.Errorf("got %v", got)
+	var cfg map[string]interface{}
+	if err := json.Unmarshal([]byte(native), &cfg); err != nil {
+		t.Fatal(err)
 	}
-	if UniversalBaseNames("not = [toml") != nil {
-		t.Error("解析失败应返回 nil")
+	rules, _ := json.Marshal(cfg["dns"].(map[string]interface{})["rules"])
+	if strings.Contains(string(rules), "china_ip") || !strings.Contains(string(rules), `"own"`) {
+		t.Errorf("只有 IP 段的规则集不应用来选 DNS: %s", rules)
 	}
 }

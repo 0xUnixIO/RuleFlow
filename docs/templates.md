@@ -45,7 +45,7 @@ proxy-groups:
 TOML 模板有两种用法：
 
 - **生成 TOML 配置**：模板就是最终配置。生成时服务端写入订阅节点（`[[nodes]]`，TOML 表达不了的节点类型不写）、展开 `[[groups]]` 成员（`__NODES__`、`filter`、`exclude-filter`；`selected` 不是成员时改为第一个成员）、去掉策略不存在的规则，其余内容原样输出。
-- **生成其他格式**：配置策略的输出格式选 Surge、mihomo、Stash 或 sing-box 时，分组、规则、规则集翻译成该格式的写法，并入该格式的基础配置，再按该格式生成。一份 TOML 模板就能给所有格式用。
+- **生成其他格式**：配置策略的输出格式选 Surge、mihomo、Stash 或 sing-box 时，分组、规则、规则集、DNS 翻译成该格式的写法，再按该格式生成。一份 TOML 模板就能给所有格式用。
 
 ```toml
 [[groups]]
@@ -58,22 +58,52 @@ url = "http://cp.cloudflare.com/generate_204"
 interval = 600                 # 秒
 ```
 
-### 基础配置
+### 各格式的设置
 
-每个格式自己的设置（日志、DNS、入站、MITM、脚本等）写在同格式的普通模板里，用 `[targets.<格式>]` 引用：
+日志、入站（TUN）、嗅探、端口、测速地址这类只属于某个格式的设置由服务端按内置默认生成，模板里不用写。DNS 写在 `[dns]`，各格式按自己的写法生成；不写的项用内置默认：
 
 ```toml
-[targets.surge]
-base = "Surge 基础"            # 模板名称
+[dns]
+servers = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]   # 默认 DNS：IP、https://、tls://、quic:// 或 system
+bootstrap = ["223.5.5.5", "119.29.29.29"]                                # 解析上面 DNS 服务器域名用的 IP
+proxy_servers = ["https://1.1.1.1/dns-query"]                            # 经代理查询的 DNS，给走代理的域名用；写 [] 表示不用
+fake_ip = true                                                           # mihomo、Stash 是否用 fake-ip
+system = ["corp.example.com"]                                            # 交给系统 DNS 并返回真实 IP（含子域名）
+real_ip = ["github.com"]                                                 # 返回真实 IP，不用 fake-ip（含子域名）
+
+[dns.hosts]
+"router.lan" = "192.168.1.1"
+"dns.alidns.com" = ["223.5.5.5", "223.6.6.6"]
+
+[[dns.rules]]                    # 指定域名或规则集用哪个 DNS
+rule_set = "tencent"             # 也可写 domain、domain_suffix
+server = "https://doh.pub/dns-query"
+only = ["surge"]                 # 与规则一样可写 only / except
+```
+
+各格式的写法：
+
+| | Surge | mihomo / Stash | sing-box |
+|---|---|---|---|
+| `servers` / `bootstrap` | `encrypted-dns-server`、`dns-server` | `nameserver`、`default-nameserver` | 默认 DNS（`dns_direct`） |
+| `proxy_servers` | — | — | 走代理的域名经兜底出站查询（`dns_proxy`） |
+| `system` | `[Host]` 的 `server:system` 与 `always-real-ip` | `nameserver-policy` 的 `system` 与 `fake-ip-filter` | `local` DNS |
+| `real_ip` | `always-real-ip` | `fake-ip-filter` | — |
+| `hosts` | `[Host]` | `hosts`（只支持整段通配，不支持指向域名） | `hosts` DNS（不支持通配、指向域名） |
+| `dns.rules` | `[Host]` | `nameserver-policy`（Stash 不支持按规则集） | DNS 规则 |
+
+sing-box 另外按路由规则的顺序生成 DNS 规则：直连的域名用默认 DNS，走代理的用经代理查询的 DNS。某个格式表达不了的项会去掉并在校验时列出。
+
+`[targets.<格式>]` 里可以给该格式的每个规则集附加字段，`{name}` 换成规则集名：
+
+```toml
 [targets.sing-box]
-base = "sing-box 基础"
-rule_set_options = { update_interval = "1d" }   # 给每个规则集附加的字段，{name} 换成规则集名
+rule_set_options = { update_interval = "1d" }
 [targets.mihomo]
-base = "mihomo 基础"
 rule_set_options = { interval = 86400, path = "./ruleset/{name}.txt" }
 ```
 
-基础配置一般不写分组和规则；写了也可以：基础配置的规则排在模板规则之前，分组与模板同名时以模板为准，兜底规则用模板的。没指定基础配置的格式使用内置的最简配置。格式名有 `toml`、`surge`、`mihomo`、`stash`、`sing-box`，`yaml` 输出沿用 `mihomo` 的设置。
+格式名有 `toml`、`surge`、`mihomo`、`stash`、`sing-box`，`yaml` 输出沿用 `mihomo` 的设置。
 
 ### 规则集
 

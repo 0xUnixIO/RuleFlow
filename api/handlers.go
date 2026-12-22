@@ -379,13 +379,6 @@ func (h *Handlers) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	if old, err := h.templateService.GetTemplateByID(ctx, id); err == nil && old.Name != tpl.Name {
-		// 配置策略的引用会跟着改名；通用模板里按名字写的基础配置不会，改名前要先改那里
-		if users := h.universalTemplatesUsingBase(ctx, old.Name); len(users) > 0 {
-			SendError(w, http.StatusConflict, fmt.Sprintf("通用模板 %s 把它用作基础配置，请先修改那里的名字再改名", strings.Join(users, "、")))
-			return
-		}
-	}
 	if err := h.templateService.UpdateTemplate(ctx, id, &tpl); err != nil {
 		SendError(w, http.StatusBadRequest, err.Error())
 		return
@@ -399,51 +392,22 @@ func (h *Handlers) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	SendSuccess(w, tpl)
 }
 
-// universalTemplatesUsingBase 返回在 [targets] 里把 name 用作基础配置的通用模板。
-func (h *Handlers) universalTemplatesUsingBase(ctx context.Context, name string) []string {
-	templates, err := h.templateService.ListTemplates(ctx)
+// templateUsers 列出用到某个模板的配置策略，删除前检查。
+func (h *Handlers) templateUsers(ctx context.Context, name string) []string {
+	policies, err := h.configPolicyService.List(ctx)
 	if err != nil {
 		return nil
 	}
-	var users []string
-	for _, t := range templates {
-		if !app.IsUniversalTemplate(t.Target) {
-			continue
-		}
-		for _, base := range app.UniversalBaseNames(t.Content) {
-			if base == name {
-				users = append(users, t.Name)
-				break
-			}
+	var names []string
+	for _, p := range policies {
+		if p.TemplateName == name {
+			names = append(names, p.Name)
 		}
 	}
-	return users
-}
-
-// templateUsers 列出用到某个模板的配置策略与通用模板，删除前检查。
-func (h *Handlers) templateUsers(ctx context.Context, name string) []string {
-	var users []string
-	if policies, err := h.configPolicyService.List(ctx); err == nil {
-		var asTemplate, asBase []string
-		for _, p := range policies {
-			if p.TemplateName == name {
-				asTemplate = append(asTemplate, p.Name)
-			}
-			if p.BaseTemplateName == name {
-				asBase = append(asBase, p.Name)
-			}
-		}
-		if len(asTemplate) > 0 {
-			users = append(users, "配置策略 "+strings.Join(asTemplate, "、")+" 使用它")
-		}
-		if len(asBase) > 0 {
-			users = append(users, "配置策略 "+strings.Join(asBase, "、")+" 用它作基础配置")
-		}
+	if len(names) == 0 {
+		return nil
 	}
-	if templates := h.universalTemplatesUsingBase(ctx, name); len(templates) > 0 {
-		users = append(users, "通用模板 "+strings.Join(templates, "、")+" 用它作基础配置")
-	}
-	return users
+	return []string{"配置策略 " + strings.Join(names, "、") + " 使用它"}
 }
 
 // DeleteTemplate 删除模板
@@ -1317,7 +1281,7 @@ func (h *Handlers) ConvertSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	templateContent, _, err = h.templateContentForTarget(ctx, templateContent, templateTarget, target, "")
+	templateContent, _, err = templateContentForTarget(templateContent, templateTarget, target)
 	if err != nil {
 		http.Error(w, "生成配置失败: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -1427,7 +1391,7 @@ func (h *Handlers) GenerateConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "配置策略目标类型无效: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	templateContent, _, err = h.templateContentForTarget(ctx, templateContent, templateTarget, target, policy.BaseTemplateName)
+	templateContent, _, err = templateContentForTarget(templateContent, templateTarget, target)
 	if err != nil {
 		h.recordConfigAccess(r, policy, token, http.StatusInternalServerError, false, false, nil, "生成配置失败: "+err.Error())
 		http.Error(w, "生成配置失败: "+err.Error(), http.StatusInternalServerError)
@@ -1535,10 +1499,11 @@ func replaceTemplateRuntimePlaceholders(r *http.Request, content string) string 
 		return content
 	}
 	// 只补全相对路径：前面紧挨着主机名、端口或路径字符的 /rulesets/ 属于已经写全的地址，不能再拼一次。
+	// Surge [Host] 的 RULE-SET:/rulesets/... 是相对路径。
 	var out strings.Builder
 	last := 0
 	for _, loc := range ruleSetPathPattern.FindAllStringIndex(content, -1) {
-		if loc[0] > 0 && isURLChar(content[loc[0]-1]) {
+		if loc[0] > 0 && isURLChar(content[loc[0]-1]) && !strings.HasSuffix(strings.ToUpper(content[:loc[0]]), "RULE-SET:") {
 			continue
 		}
 		out.WriteString(content[last:loc[0]])
@@ -1557,40 +1522,24 @@ func isURLChar(c byte) bool {
 		strings.IndexByte("-._~:/%@", c) >= 0
 }
 
-// templateContentForTarget 返回生成 target 格式要用的模板：通用（TOML）模板翻译成该格式的原生模板并入基础配置，
+// templateContentForTarget 返回生成 target 格式要用的模板：通用（TOML）模板翻译成该格式的原生模板，
 // 其他模板原样返回。
-// base 是配置策略单独指定的基础配置，留空时用模板里写的。
-func (h *Handlers) templateContentForTarget(ctx context.Context, content, templateTarget, target, base string) (string, []string, error) {
+func templateContentForTarget(content, templateTarget, target string) (string, []string, error) {
 	if !app.IsUniversalTemplate(templateTarget) || strings.TrimSpace(content) == "" {
 		return content, nil, nil
 	}
-	return app.TranslateUniversalTemplate(content, target, app.UniversalOptions{Load: h.templateLoader(ctx), Base: base})
-}
-
-// templateLoader 按名称读取模板，给通用模板读取基础配置。
-func (h *Handlers) templateLoader(ctx context.Context) app.TemplateLoader {
-	return func(name string) (string, string, error) {
-		if h.templateService == nil {
-			return "", "", fmt.Errorf("模板服务不可用")
-		}
-		tpl, err := h.templateService.GetTemplateByName(ctx, name)
-		if err != nil || tpl == nil {
-			return "", "", fmt.Errorf("没有这个模板")
-		}
-		return tpl.Content, tpl.Target, nil
-	}
+	return app.TranslateUniversalTemplate(content, target)
 }
 
 // validateUniversalTemplate 把通用模板逐个格式生成一遍：TOML 生成失败说明模板本身有问题，直接报错；
 // 其他格式各自报告生成失败或去掉了什么。规则检查只对 TOML 结果做一次。
 func (h *Handlers) validateUniversalTemplate(r *http.Request, content string) (templateValidationResult, error) {
 	ctx := r.Context()
-	loader := h.templateLoader(ctx)
 	result := templateValidationResult{}
 	failed := 0
 	for _, target := range app.UniversalCheckTargets {
 		check := templateTargetCheck{Target: target}
-		native, warnings, err := app.TranslateUniversalTemplate(content, target, app.UniversalOptions{Load: loader})
+		native, warnings, err := app.TranslateUniversalTemplate(content, target)
 		check.Warnings = warnings
 		configContent := ""
 		if err == nil {

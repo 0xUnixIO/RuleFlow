@@ -262,13 +262,6 @@ func (r *TemplateRepo) Update(ctx context.Context, id int64, tpl *Template) erro
 		`, oldName, tpl.Name); err != nil {
 			return fmt.Errorf("同步更新策略模板引用失败: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE config_policies
-			SET base_template_name = $2
-			WHERE base_template_name = $1
-		`, oldName, tpl.Name); err != nil {
-			return fmt.Errorf("同步更新策略基础配置引用失败: %w", err)
-		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

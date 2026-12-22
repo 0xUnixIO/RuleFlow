@@ -148,3 +148,19 @@ func TestReplaceTemplateRuntimePlaceholdersSkipsRuleSetPathInsideAbsoluteURL(t *
 		t.Fatalf("期望为 %q，实际为 %q", want, got)
 	}
 }
+
+// Surge [Host] 里 RULE-SET: 后面的 /rulesets/ 是相对路径，要补全。
+func TestReplaceTemplateRuntimePlaceholdersExpandsHostRuleSetPath(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8080/subscribe?token=abc", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "sub.example.com")
+
+	content := "RULE-SET:/rulesets/lan?target=surge = server:system\n" +
+		"RULE-SET:https://sub.example.com/rulesets/lan?target=surge = server:system"
+	got := replaceTemplateRuntimePlaceholders(req, content)
+	want := "RULE-SET:https://sub.example.com/rulesets/lan?target=surge = server:system\n" +
+		"RULE-SET:https://sub.example.com/rulesets/lan?target=surge = server:system"
+	if got != want {
+		t.Fatalf("期望为 %q，实际为 %q", want, got)
+	}
+}

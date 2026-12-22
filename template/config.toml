@@ -1,5 +1,5 @@
 # TOML 模板示例，也是通用模板：输出 TOML 时它就是最终配置；输出 Surge、mihomo、Stash、sing-box 时，
-# 分组、规则、规则集翻译成该格式的写法，并入该格式的基础配置。语法见 docs/templates.md。
+# 分组、规则、规则集、DNS 翻译成该格式的写法，各格式自己的其他设置用内置默认。语法见 docs/templates.md。
 version = 1
 name = "RuleFlow"
 mode = "rule"
@@ -11,11 +11,16 @@ rules = [
   "MATCH,🚀 节点选择",
 ]
 
-# 各格式的基础配置：同格式模板的名称，放 DNS、入站、MITM 这类只属于该格式的设置。
-# [targets.surge]
-# base = "Surge 基础"
+# DNS：不写的项用内置默认。
+[dns]
+servers = ["https://223.5.5.5/dns-query", "https://doh.pub/dns-query"]
+bootstrap = ["223.5.5.5", "119.29.29.29"]
+proxy_servers = ["https://1.1.1.1/dns-query"]
+# system = ["corp.example.com"]   # 交给系统 DNS 并返回真实 IP 的域名（含子域名）
+# real_ip = ["github.com"]        # 不用 fake-ip 的域名（含子域名）
+
+# 给某个格式的每个规则集附加字段，{name} 换成规则集名。
 # [targets.sing-box]
-# base = "sing-box 基础"
 # rule_set_options = { update_interval = "1d" }
 
 # 规则集：ruleset.skk.moe 的列表和本服务的 /rulesets/ 会按格式换成对应地址。

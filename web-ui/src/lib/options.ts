@@ -22,12 +22,6 @@ export function templateTargetsFor(target: string): string[] {
   return native.includes("toml") ? native : [...native, "toml"];
 }
 
-/** 可以作为某个输出格式基础配置的模板类型：同格式的模板，mihomo、yaml、Stash 同为 YAML，可以互用。 */
-export function baseTemplateTargetsFor(target: string): string[] {
-  if (target === "mihomo" || target === "yaml" || target === "stash") return ["mihomo", "yaml", "stash"];
-  return target === "toml" ? [] : [target];
-}
-
 export function targetLabel(value: string): string {
   return TARGETS.find((t) => t.value === value)?.label ?? value;
 }
