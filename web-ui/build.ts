@@ -1,5 +1,5 @@
 import { $ } from "bun";
-import { cpSync, mkdirSync, existsSync, rmSync } from "fs";
+import { cpSync, mkdirSync, existsSync, rmSync, renameSync } from "fs";
 
 const isMinify = process.argv.includes("--minify");
 
@@ -39,8 +39,15 @@ const jsPath = entryFile
   : "/assets/main.js";
 
 // Build Tailwind CSS
+// 文件名带内容哈希（与 JS 一致），发版后浏览器和 CDN 不会再拿旧样式配新脚本
 const minifyFlag = isMinify ? "--minify" : "";
 await $`bunx @tailwindcss/cli -i src/index.css -o dist/assets/index.css ${minifyFlag}`.quiet();
+const cssHash = new Bun.CryptoHasher("sha256")
+  .update(await Bun.file("dist/assets/index.css").arrayBuffer())
+  .digest("hex")
+  .slice(0, 8);
+const cssPath = `/assets/index-${cssHash}.css`;
+renameSync("dist/assets/index.css", `dist${cssPath}`);
 
 // index.css 里的 @font-face 以 ./files/ 相对路径引用字体，需随 CSS 一起输出
 cpSync("node_modules/@fontsource-variable/geist/files", "dist/assets/files", { recursive: true });
@@ -57,7 +64,7 @@ const html = `<!DOCTYPE html>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="stylesheet" href="/assets/index.css" />
+  <link rel="stylesheet" href="${cssPath}" />
   <title>RuleFlow</title>
 </head>
 <body>
@@ -69,6 +76,7 @@ const html = `<!DOCTYPE html>
 await Bun.write("dist/index.html", html);
 
 console.log(`✅ Build complete → dist/ (minify: ${isMinify})`);
+console.log(`   ${cssPath.slice(1)}`);
 for (const output of result.outputs) {
   const size = (output.size / 1024).toFixed(1);
   const rel = output.path.split("/dist/")[1] || output.path;

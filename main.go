@@ -196,6 +196,8 @@ func setupRoutes(cfg *config.Config, sessionSecret string, apiHandlers *api.Hand
 
 	serveSPA := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// 入口 HTML 每次都要重新验证，才能拿到新版本带哈希的 JS / CSS 地址
+		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(indexHTML)
 	})
 
