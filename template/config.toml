@@ -1,0 +1,40 @@
+# TOML 模板示例。模板就是最终配置：生成时写入订阅节点（[[nodes]]）、展开分组成员、
+# 去掉策略不存在的规则，其余内容原样输出。
+version = 1
+name = "RuleFlow"
+mode = "rule"
+rules = [
+  "DOMAIN-SUFFIX,local,DIRECT",
+  "IP-CIDR,192.168.0.0/16,DIRECT",
+  "IP-CIDR,10.0.0.0/8,DIRECT",
+  "DOMAIN-SUFFIX,cn,DIRECT",
+  "MATCH,🚀 节点选择",
+]
+
+# 规则集：url 写本服务的 /rulesets/<名称>，生成时补成完整地址。
+# [[rule_sets]]
+# name = "cn"
+# url = "/rulesets/cn?target=sing-box"
+
+[[groups]]
+name = "🚀 节点选择"
+kind = "select"
+proxies = ["♻️ 自动选择", "🇭🇰 香港", "🇺🇸 美国", "DIRECT", "__NODES__"]
+
+[[groups]]
+name = "♻️ 自动选择"
+kind = "url-test"
+proxies = ["__NODES__"]
+
+[[groups]]
+name = "🇭🇰 香港"
+kind = "url-test"
+proxies = ["__NODES__"]
+filter = "HK|香港|🇭🇰"
+
+[[groups]]
+name = "🇺🇸 美国"
+kind = "url-test"
+proxies = ["__NODES__"]
+filter = "US|美国|🇺🇸"
+exclude-filter = "测试"

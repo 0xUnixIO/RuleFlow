@@ -246,51 +246,18 @@ func adaptTemplateProxyGroups(raw interface{}, nodeNames []string) ([]interface{
 		delete(groupMap, "dialer-proxy")
 		relayName := findRelay(dialerPattern)
 
-		// filterNodes 根据正则过滤节点列表
-		filterNodes := func(names []string) []string {
-			if filterMatcher == nil {
-				return names
-			}
-			result := make([]string, 0, len(names))
-			for _, n := range names {
-				if filterMatcher(n) {
-					result = append(result, n)
-				}
-			}
-			return result
-		}
-
-		filtered := make([]string, 0, len(rawProxies))
+		members := make([]string, 0, len(rawProxies))
 		for _, p := range rawProxies {
-			name, ok := p.(string)
-			if !ok || strings.TrimSpace(name) == "" {
-				continue
-			}
-
-			if name == "__NODES__" {
-				filtered = append(filtered, filterNodes(nodeNames)...)
-				continue
-			}
-			if _, exists := known[name]; exists || builtInProxyName(name) {
-				filtered = append(filtered, name)
+			if name, ok := p.(string); ok {
+				members = append(members, name)
 			}
 		}
-
-		if len(filtered) == 0 {
-			switch strings.ToLower(groupType) {
-			case "select", "url-test", "fallback", "load-balance":
-				candidates := filterNodes(nodeNames)
-				if len(candidates) > 0 {
-					filtered = append(filtered, candidates...)
-				} else {
-					filtered = append(filtered, "DIRECT")
-				}
-			default:
-				filtered = append(filtered, "DIRECT")
-			}
+		fallbackToNodes := false
+		switch strings.ToLower(groupType) {
+		case "select", "url-test", "fallback", "load-balance":
+			fallbackToNodes = true
 		}
-
-		filtered = DedupeStrings(filtered)
+		filtered := expandGroupMembers(members, filterMatcher, nodeNames, known, fallbackToNodes)
 
 		// 收集 dialer-proxy 映射：该 group 内的节点 -> 中转节点
 		if relayName != "" {
@@ -311,6 +278,45 @@ func adaptTemplateProxyGroups(raw interface{}, nodeNames []string) ([]interface{
 	}
 
 	return groupList, dialerMap, nil
+}
+
+// expandGroupMembers 展开模板分组的成员：__NODES__ 换成节点名（有 filter 时只取匹配的），
+// 不存在的名字丢掉，去重。一个成员都没剩时，fallbackToNodes 的分组退化为全部（过滤后的）节点，
+// 其余或仍然为空时退化为 DIRECT。YAML 与 TOML 模板共用这一份逻辑。
+func expandGroupMembers(members []string, filter func(string) bool, nodeNames []string, known map[string]struct{}, fallbackToNodes bool) []string {
+	filterNodes := func(names []string) []string {
+		if filter == nil {
+			return names
+		}
+		result := make([]string, 0, len(names))
+		for _, n := range names {
+			if filter(n) {
+				result = append(result, n)
+			}
+		}
+		return result
+	}
+
+	expanded := make([]string, 0, len(members))
+	for _, name := range members {
+		if strings.TrimSpace(name) == "" {
+			continue
+		}
+		if name == "__NODES__" {
+			expanded = append(expanded, filterNodes(nodeNames)...)
+			continue
+		}
+		if _, exists := known[name]; exists || builtInProxyName(name) {
+			expanded = append(expanded, name)
+		}
+	}
+	if len(expanded) == 0 && fallbackToNodes {
+		expanded = append(expanded, filterNodes(nodeNames)...)
+	}
+	if len(expanded) == 0 {
+		expanded = append(expanded, "DIRECT")
+	}
+	return DedupeStrings(expanded)
 }
 
 // BuildYAMLFromTemplateContent 从模板内容（字符串）构建 YAML 配置
@@ -538,4 +544,3 @@ func yamlRulePolicy(rule string) string {
 		return strings.TrimSpace(parts[len(parts)-1])
 	}
 }
-

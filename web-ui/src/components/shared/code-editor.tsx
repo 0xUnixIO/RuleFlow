@@ -11,7 +11,7 @@ import { oneDark } from "@codemirror/theme-one-dark";
 interface CodeEditorProps {
   value: string;
   onChange: (value: string) => void;
-  language?: "yaml" | "json" | "json5";
+  language?: "yaml" | "json" | "json5" | "plain";
   placeholder?: string;
   className?: string;
 }
@@ -22,6 +22,8 @@ function getLangExtension(lang?: string) {
       return json();
     case "json5":
       return json5();
+    case "plain":
+      return [];
     case "yaml":
     default:
       return yaml();

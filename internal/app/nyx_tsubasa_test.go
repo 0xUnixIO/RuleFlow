@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/base64"
 	"encoding/json"
+	toml "github.com/pelletier/go-toml/v2"
 	"strings"
 	"testing"
 
@@ -345,7 +346,7 @@ func TestClashYAMLImportKeepsTsubasaFlags(t *testing.T) {
 }
 
 func TestBuildTOMLFromTemplateContent(t *testing.T) {
-	config, err := BuildTOMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaYAMLTemplate)
+	config, err := BuildTOMLFromTemplateContent(nyxTsubasaTestNodes(t), nyxTsubasaTOMLTemplate)
 	if err != nil {
 		t.Fatalf("生成 TOML 配置失败: %v", err)
 	}
@@ -362,6 +363,15 @@ func TestBuildTOMLFromTemplateContent(t *testing.T) {
 	}
 }
 
+const nyxTsubasaTOMLTemplate = `version = 1
+rules = ["MATCH,Select"]
+
+[[groups]]
+name = "Select"
+kind = "select"
+proxies = ["Nyx Node", "__NODES__"]
+`
+
 func sameYAMLMap(got, want map[string]interface{}) bool {
 	if len(got) != len(want) {
 		return false
@@ -374,9 +384,9 @@ func sameYAMLMap(got, want map[string]interface{}) bool {
 	return true
 }
 
-// TOML 是 yaml 目标生成结果的转写：节点名与分组成员同出一份 YAML（含补上的国家 emoji），
-// TOML 表达不了的节点从节点表和分组里一并去掉，分组空了才退化成 DIRECT。
-func TestTOMLTranscodesYAMLResult(t *testing.T) {
+// TOML 模板是原生 TOML：节点按其他目标的命名写进 [[nodes]]，分组展开 __NODES__ 与 filter，
+// TOML 表达不了的节点不写、也不进分组；规则、规则集与其他配置表原样输出，只剪掉策略不存在的规则。
+func TestTOMLNativeTemplate(t *testing.T) {
 	nodes := []*ProxyNode{
 		{Protocol: "anytls", Name: "HK GIA LL", Server: "203.0.113.1", Port: 443,
 			Options: map[string]interface{}{"password": "pw", "sni": "hk.example.com", "skip-cert-verify": true}},
@@ -391,23 +401,49 @@ func TestTOMLTranscodesYAMLResult(t *testing.T) {
 		{Protocol: ProtocolNyx, Name: "DediOne Nyx", Server: "203.0.113.6", Port: 8443,
 			Options: map[string]interface{}{"password": "nk", "sni": "nyx.example.com"}},
 	}
-	template := `proxy-groups:
-  - name: Proxy
-    type: select
-    proxies: [HK, JP, __NODES__]
-  - name: HK
-    type: url-test
-    proxies: [__NODES__]
-    filter: 🇭🇰
-  - name: JP
-    type: url-test
-    proxies: [__NODES__]
-    filter: JP VLESS
-proxies: []
-rules:
-  - DOMAIN-SUFFIX,example.com,HK
-  - GEOIP,CN,DIRECT
-  - MATCH,Proxy
+	template := `version = 1
+name = "Mine"
+mode = "rule"
+rules = [
+  "DOMAIN-SUFFIX,example.com,HK",
+  "RULE-SET,cn,DIRECT",
+  "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+  "DOMAIN,gone.example,Gone",
+  "MATCH,Proxy",
+]
+
+[[rule_sets]]
+name = "cn"
+url = "https://example.com/rulesets/cn?target=sing-box"
+
+[dns]
+servers = ["https://223.5.5.5/dns-query"]
+
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["HK", "JP", "__NODES__"]
+
+[[groups]]
+name = "HK"
+kind = "url-test"
+proxies = ["__NODES__"]
+filter = "🇭🇰"
+interval = 300
+
+[[groups]]
+name = "JP"
+kind = "url-test"
+proxies = ["__NODES__"]
+filter = "JP VLESS"
+selected = "nope"
+
+[[groups]]
+name = "NoTest"
+kind = "select"
+proxies = ["__NODES__"]
+filter = "🇭🇰|🇺🇸"
+exclude-filter = "AT&T"
 `
 	config, err := BuildTOMLFromTemplateContent(nodes, template)
 	if err != nil {
@@ -420,19 +456,47 @@ rules:
 		"type = \"tsubasa\"\npassword = \"tk\"\nfec = false\nharq = true\nobfs = true\npq = true\npaths = 3\n",
 		"name = \"DediOne Nyx\"\nserver = \"203.0.113.6\"\nport = 8443\ntype = \"nyx\"\npsk = \"nk\"\nsni = \"nyx.example.com\"\n",
 		`proxies = ["HK", "JP", "🇭🇰 HK GIA LL", "🇺🇸 US AT&T 洛杉矶", "🇯🇵 大阪 Tsubasa", "DediOne Nyx"]`,
-		`proxies = ["🇭🇰 HK GIA LL"]`,
-		"name = \"JP\"\nkind = \"url-test\"\nproxies = [\"DIRECT\"]",
-		`"DOMAIN-SUFFIX,example.com,HK"`,
+		"proxies = [\"🇭🇰 HK GIA LL\"]\nselected = \"🇭🇰 HK GIA LL\"\ninterval = 300\n",
+		"name = \"JP\"\nkind = \"url-test\"\nproxies = [\"DIRECT\"]\nselected = \"DIRECT\"\n",
+		"name = \"NoTest\"\nkind = \"select\"\nproxies = [\"🇭🇰 HK GIA LL\"]\n",
+		`"RULE-SET,cn,DIRECT"`,
+		`"IP-CIDR,10.0.0.0/8,DIRECT,no-resolve"`,
 		`"MATCH,Proxy"`,
 	} {
 		if !strings.Contains(config, want) {
 			t.Fatalf("TOML 输出缺少 %q:\n%s", want, config)
 		}
 	}
-	for _, unwanted := range []string{"老 SS", "JP VLESS", "GEOIP"} {
+	for _, unwanted := range []string{"老 SS", "JP VLESS", "gone.example", "filter"} {
 		if strings.Contains(config, unwanted) {
 			t.Fatalf("TOML 输出不应包含 %q:\n%s", unwanted, config)
 		}
+	}
+
+	// 输出本身是合法 TOML，模板里服务端不认识的表原样保留。
+	var parsed struct {
+		Version  int64    `toml:"version"`
+		Name     string   `toml:"name"`
+		Rules    []string `toml:"rules"`
+		RuleSets []struct {
+			Name string `toml:"name"`
+			URL  string `toml:"url"`
+		} `toml:"rule_sets"`
+		DNS struct {
+			Servers []string `toml:"servers"`
+		} `toml:"dns"`
+		Nodes  []map[string]interface{} `toml:"nodes"`
+		Groups []map[string]interface{} `toml:"groups"`
+	}
+	if err := toml.Unmarshal([]byte(config), &parsed); err != nil {
+		t.Fatalf("输出不是合法 TOML: %v\n%s", err, config)
+	}
+	if parsed.Version != 1 || parsed.Name != "Mine" || len(parsed.Rules) != 4 || len(parsed.Nodes) != 4 || len(parsed.Groups) != 4 {
+		t.Fatalf("输出结构不对: %+v", parsed)
+	}
+	if len(parsed.RuleSets) != 1 || parsed.RuleSets[0].URL != "https://example.com/rulesets/cn?target=sing-box" ||
+		len(parsed.DNS.Servers) != 1 {
+		t.Fatalf("模板中的其他表没有原样保留: %+v", parsed)
 	}
 
 	def, err := BuildTOMLFromDefaultTemplate(nodes)

@@ -19,7 +19,7 @@ import { Page, PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { TARGETS, targetLabel } from "@/lib/options";
+import { TARGETS, targetLabel, templateTargetsFor } from "@/lib/options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, Copy, RefreshCw, ShieldCheck, Link2 } from "lucide-react";
 
@@ -38,7 +38,13 @@ export default function ConfigsPage() {
   const { data: nodes } = useQuery({ queryKey: ["nodes"], queryFn: () => get<Node[]>("/api/nodes") });
 
   const manualNodes = nodes?.filter((n) => !n.source_id) ?? [];
-  const templateItems = (templates ?? []).map((t) => ({ value: t.name, label: t.name }));
+  // 换输出格式时，原来选的模板不适用就清空
+  const templateFits = (name: string, target: string) =>
+    !name || (templates ?? []).some((t) => t.name === name && templateTargetsFor(target).includes(t.target));
+  // 只列出当前输出格式能用的模板
+  const templateItems = (templates ?? [])
+    .filter((t) => templateTargetsFor(form.target).includes(t.target))
+    .map((t) => ({ value: t.name, label: t.name }));
 
   const saveMut = useMutation({
     mutationFn: (data: typeof form) =>
@@ -164,7 +170,7 @@ export default function ConfigsPage() {
             <div className="grid grid-cols-2 gap-3">
               <Field>
                 <FieldLabel htmlFor="policy-target">目标格式</FieldLabel>
-                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
+                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v, template_name: templateFits(f.template_name, v) ? f.template_name : "" }))}>
                   <SelectTrigger id="policy-target" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                 </Select>

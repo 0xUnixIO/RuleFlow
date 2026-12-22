@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Copy, ExternalLink, FileCode2, FileText, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
-import { TARGETS } from "@/lib/options";
+import { TARGETS, templateTargetsFor } from "@/lib/options";
 
 interface PublicTemplate { id: number; name: string; target: string; content?: string; }
 
@@ -43,8 +43,7 @@ export default function ConverterPage() {
     queryFn: () => fetchPublic<PublicTemplate[]>("/api/templates/public"),
   });
 
-  // yaml / toml 模板内容同为 mihomo 格式的 YAML，这两个目标可共用 mihomo、yaml、toml 模板
-  const templateTargets = target === "yaml" || target === "toml" ? ["mihomo", "yaml", "toml"] : [target];
+  const templateTargets = templateTargetsFor(target);
   const filteredTemplates = templates.filter((t) => templateTargets.includes(t.target));
   // 所选模板不适用于当前格式时，改用第一个可用模板
   const selectedTemplate =

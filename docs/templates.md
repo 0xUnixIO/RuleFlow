@@ -40,6 +40,27 @@ proxy-groups:
 
 `url` 和 `benchmark-url` 可混写；生成时按目标客户端自动规范化（Clash Meta 输出 `url`，Stash 输出 `benchmark-url`）。
 
+## TOML
+
+TOML 模板就是最终配置本身。生成时服务端只做三件事，其余内容（规则、规则集、其他配置表）原样输出：
+
+- 把订阅节点写进 `[[nodes]]`，命名与其他目标一致；TOML 表达不了的节点类型不写。
+- 展开 `[[groups]]` 的 `proxies`：`__NODES__` 换成节点名，不存在的成员丢掉；`selected` 不是成员时改为第一个成员。
+- 去掉策略不存在的规则。
+
+`[[groups]]` 支持以下扩展字段，生成后删除：
+
+```toml
+[[groups]]
+name = "🇺🇸 美国"
+kind = "url-test"
+proxies = ["__NODES__"]
+filter = "US|美国"          # 正则，仅匹配的节点进入该组
+exclude-filter = "测试"      # 在 filter 结果中再排除
+```
+
+规则集写在 `[[rule_sets]]`，`url` 写本服务的 `/rulesets/<名称>?target=sing-box` 时，生成时补成完整地址。完整示例见 [`template/config.toml`](../template/config.toml)。
+
 ## Surge（INI）
 
 ```ini

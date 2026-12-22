@@ -23,8 +23,9 @@ import { TARGETS, targetLabel } from "@/lib/options";
 
 const emptyForm = { name: "", description: "", content: "", target: "mihomo", is_public: false, tags: "" };
 
-function editorLang(target: string): "yaml" | "json" | "json5" {
-  return target === "sing-box" ? "json5" : "yaml";
+function editorLang(target: string): "yaml" | "json5" | "plain" {
+  if (target === "sing-box") return "json5";
+  return target === "toml" ? "plain" : "yaml";
 }
 
 export default function TemplatesPage() {

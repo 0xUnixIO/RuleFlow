@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	toml "github.com/pelletier/go-toml/v2"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -75,6 +76,11 @@ func lintGeneratedTemplate(ctx context.Context, h *Handlers, target, configConte
 		expanded, expandWarnings = expandRuleSetReferences(ctx, h, refs)
 		warnings = append(warnings, expandWarnings...)
 	}
+	if target == app.TargetTOML {
+		// TOML 配置里 IP 规则只匹配目标本身是 IP 的连接，不为域名做解析，
+		// 域名规则与 IP 规则互不影响，跨类型的先后顺序检查不适用。
+		return append(warnings, runRuleContentChecks(rules, expanded)...)
+	}
 	return append(warnings, runLintChecks(rules, expanded)...)
 }
 
@@ -124,9 +130,34 @@ func collectLintInputs(target, configContent string) ([]lintRule, []ruleSetRefer
 		return collectYAMLLintInputs(configContent)
 	case "surge":
 		return collectSurgeLintInputs(configContent)
+	case app.TargetTOML:
+		return collectTOMLLintInputs(configContent)
 	default:
 		return nil, nil, nil
 	}
+}
+
+// collectTOMLLintInputs 读取 TOML 配置的 rules 与 [[rule_sets]]。指向本服务 /rulesets/ 的规则集按本地规则源展开。
+func collectTOMLLintInputs(configContent string) ([]lintRule, []ruleSetReference, []string) {
+	var doc struct {
+		Rules    []string `toml:"rules"`
+		RuleSets []struct {
+			Name string `toml:"name"`
+			URL  string `toml:"url"`
+		} `toml:"rule_sets"`
+	}
+	if err := toml.Unmarshal([]byte(configContent), &doc); err != nil {
+		return nil, nil, []string{fmt.Sprintf("无法分析 rules 顺序: %v", err)}
+	}
+	providers := make(map[string]yamlRuleProvider, len(doc.RuleSets))
+	for _, rs := range doc.RuleSets {
+		source := strings.TrimSpace(rs.URL)
+		if i := strings.Index(source, "/rulesets/"); i >= 0 {
+			source = source[i:]
+		}
+		providers[strings.TrimSpace(rs.Name)] = yamlRuleProvider{URL: source}
+	}
+	return parseRulesToLintRules(doc.Rules), buildYAMLRuleSetRefs(doc.Rules, providers), nil
 }
 
 func collectYAMLLintInputs(configContent string) ([]lintRule, []ruleSetReference, []string) {
@@ -161,6 +192,23 @@ func runLintChecks(templateRules, expandedRules []lintRule) []string {
 	warnings = append(warnings, checkTerminalRules(templateRules)...)
 	warnings = append(warnings, checkRuleOrder(templateRules)...)
 	warnings = append(warnings, checkExpandedRuleSetOrder(expandedRules)...)
+	warnings = append(warnings, checkDuplicateRules(combinedRules)...)
+	warnings = append(warnings, checkRuleShadowing(combinedRules)...)
+	return app.DedupeTrimmedNonEmptyStrings(warnings)
+}
+
+// runRuleContentChecks 只检查兜底、重复与覆盖，不检查域名规则与 IP 规则之间的先后顺序。
+func runRuleContentChecks(templateRules, expandedRules []lintRule) []string {
+	if len(templateRules) == 0 {
+		return []string{"未检测到任何 rules，无法检查规则顺序与重复项"}
+	}
+
+	combinedRules := make([]lintRule, 0, len(templateRules)+len(expandedRules))
+	combinedRules = append(combinedRules, templateRules...)
+	combinedRules = append(combinedRules, expandedRules...)
+
+	warnings := make([]string, 0)
+	warnings = append(warnings, checkTerminalRules(templateRules)...)
 	warnings = append(warnings, checkDuplicateRules(combinedRules)...)
 	warnings = append(warnings, checkRuleShadowing(combinedRules)...)
 	return app.DedupeTrimmedNonEmptyStrings(warnings)

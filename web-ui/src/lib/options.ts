@@ -7,11 +7,16 @@ const TEMPLATE_BASE = "https://github.com/0xUnixIO/RuleFlow/blob/main/template";
 export const TARGETS = [
   { value: "mihomo", label: "Mihomo", example: `${TEMPLATE_BASE}/clash.yaml` },
   { value: "yaml", label: "YAML", example: `${TEMPLATE_BASE}/clash.yaml` },
-  { value: "toml", label: "TOML", example: `${TEMPLATE_BASE}/clash.yaml` },
+  { value: "toml", label: "TOML", example: `${TEMPLATE_BASE}/config.toml` },
   { value: "stash", label: "Stash", example: `${TEMPLATE_BASE}/clash.yaml` },
   { value: "surge", label: "Surge", example: `${TEMPLATE_BASE}/surge.conf` },
   { value: "sing-box", label: "Sing-Box", example: `${TEMPLATE_BASE}/sing-box.json` },
 ];
+
+/** 某个输出格式可以使用的模板类型：yaml 与 mihomo 模板同为 mihomo 格式的 YAML，可以互用；其余只用同类模板。 */
+export function templateTargetsFor(target: string): string[] {
+  return target === "yaml" || target === "mihomo" ? ["mihomo", "yaml"] : [target];
+}
 
 export function targetLabel(value: string): string {
   return TARGETS.find((t) => t.value === value)?.label ?? value;

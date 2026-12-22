@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/0xUnixIO/RuleFlow/main/install.sh |
 
 - **多协议** — VLESS、Shadowsocks、AnyTLS、Hysteria2、TUIC v5、WireGuard、Tailscale（Surge / sing-box）、Nyx / Tsubasa（仅 yaml / toml 目标）
 - **多客户端** — Clash Meta、Stash、Surge、Sing-Box
-- **规则模板** — YAML/INI 模板，支持节点过滤、分组、链式代理
+- **规则模板** — YAML / INI / TOML 模板，支持节点过滤、分组、链式代理
 - **可视化控制台** — Web 管理界面，管理订阅、节点、模板、策略
 - **高性能** — Redis 缓存、并发同步、定时任务
 

@@ -206,3 +206,34 @@ func TestCheckExpandedRuleSetOrderAggregatesByRuleSet(t *testing.T) {
 		t.Fatalf("期望包含聚合数量，实际 warnings=%v", warnings)
 	}
 }
+
+func TestCollectTOMLLintInputs(t *testing.T) {
+	rules, refs, warnings := collectTOMLLintInputs(`rules = ["RULE-SET,cn,DIRECT", "DOMAIN-SUFFIX,example.com,Proxy", "MATCH,Proxy"]
+
+[[rule_sets]]
+name = "cn"
+url = "https://example.com/rulesets/cn?target=sing-box"
+`)
+	if len(warnings) != 0 || len(rules) != 3 {
+		t.Fatalf("rules=%d warnings=%v", len(rules), warnings)
+	}
+	if len(refs) != 1 || refs[0].Source != "/rulesets/cn?target=sing-box" || refs[0].Policy != "DIRECT" {
+		t.Fatalf("本服务的规则集应按本地规则源展开: %+v", refs)
+	}
+}
+
+func TestRuleContentChecksSkipTypeOrder(t *testing.T) {
+	rules := []lintRule{
+		{Type: "IP-CIDR", Payload: "10.0.0.0/8", Policy: "DIRECT", Line: 1, Source: "template"},
+		{Type: "DOMAIN-SUFFIX", Payload: "example.com", Policy: "Proxy", Line: 2, Source: "template"},
+		{Type: "DOMAIN", Payload: "a.example.com", Policy: "DIRECT", Line: 3, Source: "template"},
+		{Type: "MATCH", Payload: "", Policy: "Proxy", Line: 4, Source: "template"},
+	}
+	joined := strings.Join(runRuleContentChecks(rules, nil), "\n")
+	if strings.Contains(joined, "应放到") {
+		t.Fatalf("TOML 不应检查域名与 IP 规则的先后顺序: %s", joined)
+	}
+	if !strings.Contains(joined, "覆盖") {
+		t.Fatalf("覆盖检查应保留: %s", joined)
+	}
+}
