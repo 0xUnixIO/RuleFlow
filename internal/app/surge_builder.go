@@ -114,7 +114,7 @@ func BuildSurgeFromTemplateContent(nodes []*ProxyNode, templateContent string) (
 				filtered = filterExistingNodeNames(filtered, nodeNameSet)
 				expansion := strings.Join(filtered, ", ")
 				line = strings.ReplaceAll(sanitizedLine, "__NODES__", expansion)
-				line = cleanCommas(line)
+				line = ensureSurgeGroupHasPolicy(cleanCommas(line))
 				out = append(out, line)
 				continue
 			}
@@ -333,17 +333,18 @@ func surgeRulePolicy(line string) (string, bool) {
 		return "", false
 	}
 
-	parts := strings.Split(trimmed, ",")
+	// AND / OR / NOT 的条件写在括号里，按括号切分，策略是第三段
+	parts := splitRuleFields(trimmed)
 	if len(parts) < 2 {
 		return "", false
 	}
-	if strings.EqualFold(strings.TrimSpace(parts[0]), "FINAL") {
+	if strings.EqualFold(parts[0], "FINAL") {
 		return "", false
 	}
 
-	policy := strings.TrimSpace(parts[2-1])
+	policy := parts[1]
 	if len(parts) >= 3 {
-		policy = strings.TrimSpace(parts[2])
+		policy = parts[2]
 	}
 	return policy, policy != ""
 }
@@ -774,6 +775,32 @@ func compileNodeNameMatcher(pattern string) (func(string) bool, error) {
 		matched, err := re2.MatchString(value)
 		return err == nil && matched
 	}, nil
+}
+
+// ensureSurgeGroupHasPolicy：筛选后一个成员都没有的分组 Surge 会报错，补上 DIRECT。
+func ensureSurgeGroupHasPolicy(line string) string {
+	name, ok := surgePolicyName(line)
+	right, hasRight := surgePolicyRightPart(line)
+	if !ok || !hasRight {
+		return line
+	}
+	parts := strings.Split(right, ",")
+	switch strings.ToLower(strings.TrimSpace(parts[0])) {
+	case "select", "url-test", "fallback", "load-balance":
+	default:
+		return line
+	}
+	for _, part := range parts[1:] {
+		token := strings.TrimSpace(part)
+		if token != "" && !strings.Contains(token, "=") {
+			return line
+		}
+	}
+	rest := strings.Join(parts[1:], ",")
+	if strings.TrimSpace(rest) == "" {
+		return name + " = " + strings.TrimSpace(parts[0]) + ", DIRECT"
+	}
+	return name + " = " + strings.TrimSpace(parts[0]) + ", DIRECT," + rest
 }
 
 // cleanCommas 清理多余的逗号（如连续逗号或行尾逗号）

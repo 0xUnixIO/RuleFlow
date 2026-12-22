@@ -1,20 +1,35 @@
-# TOML 模板示例。模板就是最终配置：生成时写入订阅节点（[[nodes]]）、展开分组成员、
-# 去掉策略不存在的规则，其余内容原样输出。
+# TOML 模板示例，也是通用模板：输出 TOML 时它就是最终配置；输出 Surge、mihomo、Stash、sing-box 时，
+# 分组、规则、规则集翻译成该格式的写法，并入该格式的基础配置。语法见 docs/templates.md。
 version = 1
 name = "RuleFlow"
 mode = "rule"
 rules = [
-  "DOMAIN-SUFFIX,local,DIRECT",
-  "IP-CIDR,192.168.0.0/16,DIRECT",
-  "IP-CIDR,10.0.0.0/8,DIRECT",
-  "DOMAIN-SUFFIX,cn,DIRECT",
+  "RULE-SET,lan,DIRECT",
+  "RULE-SET,domestic,DIRECT",
+  { rule = "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT", except = ["toml"] },
+  "RULE-SET,china_ip,DIRECT",
   "MATCH,🚀 节点选择",
 ]
 
-# 规则集：url 写本服务的 /rulesets/<名称>，生成时补成完整地址。
-# [[rule_sets]]
-# name = "cn"
-# url = "/rulesets/cn?target=sing-box"
+# 各格式的基础配置：同格式模板的名称，放 DNS、入站、MITM 这类只属于该格式的设置。
+# [targets.surge]
+# base = "Surge 基础"
+# [targets.sing-box]
+# base = "sing-box 基础"
+# rule_set_options = { update_interval = "1d" }
+
+# 规则集：ruleset.skk.moe 的列表和本服务的 /rulesets/ 会按格式换成对应地址。
+[[rule_sets]]
+name = "lan"
+url = "https://ruleset.skk.moe/List/non_ip/lan.conf"
+
+[[rule_sets]]
+name = "domestic"
+url = "https://ruleset.skk.moe/List/non_ip/domestic.conf"
+
+[[rule_sets]]
+name = "china_ip"
+url = "https://ruleset.skk.moe/List/ip/china_ip.conf"
 
 [[groups]]
 name = "🚀 节点选择"

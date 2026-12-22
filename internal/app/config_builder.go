@@ -233,13 +233,12 @@ func adaptTemplateProxyGroups(raw interface{}, nodeNames []string) ([]interface{
 			continue
 		}
 
-		// 读取并移除 filter 字段，用于服务端按正则过滤节点
+		// 读取并移除 filter / exclude-filter 字段，用于服务端按正则过滤节点
 		filterPattern, _ := groupMap["filter"].(string)
+		excludePattern, _ := groupMap["exclude-filter"].(string)
 		delete(groupMap, "filter")
-		var filterMatcher func(string) bool
-		if filterPattern != "" {
-			filterMatcher, _ = compileNodeNameMatcher(filterPattern)
-		}
+		delete(groupMap, "exclude-filter")
+		filterMatcher := nodeNameFilter(filterPattern, excludePattern)
 
 		// 读取并移除 dialer-proxy 字段，找到第一个匹配的中转名（group 优先于节点）
 		dialerPattern, _ := groupMap["dialer-proxy"].(string)
@@ -278,6 +277,23 @@ func adaptTemplateProxyGroups(raw interface{}, nodeNames []string) ([]interface{
 	}
 
 	return groupList, dialerMap, nil
+}
+
+// nodeNameFilter 返回“匹配 include 且不匹配 exclude”的节点名过滤器；两个都没写（或正则无效）时返回 nil。
+func nodeNameFilter(include, exclude string) func(string) bool {
+	var in, out func(string) bool
+	if include != "" {
+		in, _ = compileNodeNameMatcher(include)
+	}
+	if exclude != "" {
+		out, _ = compileNodeNameMatcher(exclude)
+	}
+	if in == nil && out == nil {
+		return nil
+	}
+	return func(name string) bool {
+		return (in == nil || in(name)) && (out == nil || !out(name))
+	}
 }
 
 // expandGroupMembers 展开模板分组的成员：__NODES__ 换成节点名（有 filter 时只取匹配的），
@@ -530,17 +546,18 @@ func yamlKnownPolicyNames(mapping *yaml.Node) map[string]struct{} {
 	return known
 }
 
+// yamlRulePolicy 取出规则的策略：MATCH 是第二段，其他是第三段（后面可能还有 no-resolve 这类选项，
+// AND / OR / NOT 的条件写在括号里，按括号切分）。
 func yamlRulePolicy(rule string) string {
-	parts := strings.Split(rule, ",")
+	parts := splitRuleFields(strings.TrimSpace(rule))
 	if len(parts) < 2 {
 		return ""
 	}
-
-	ruleType := strings.ToUpper(strings.TrimSpace(parts[0]))
-	switch ruleType {
-	case "MATCH":
-		return strings.TrimSpace(parts[1])
-	default:
-		return strings.TrimSpace(parts[len(parts)-1])
+	if strings.EqualFold(parts[0], "MATCH") {
+		return parts[1]
 	}
+	if len(parts) < 3 {
+		return ""
+	}
+	return parts[2]
 }

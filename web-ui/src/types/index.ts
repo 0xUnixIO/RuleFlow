@@ -69,6 +69,8 @@ export interface ConfigPolicy {
   subscription_ids: number[];
   node_ids: number[];
   template_name: string;
+  /** 通用模板生成其他格式时使用的基础配置，留空时用模板里指定的 */
+  base_template_name: string;
   target: string;
   node_filters: Record<string, unknown>;
   enabled: boolean;

@@ -1,8 +1,8 @@
 package api
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -330,6 +330,16 @@ func (h *Handlers) ValidateTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if app.IsUniversalTemplate(target) {
+		result, err := h.validateUniversalTemplate(r, req.Content)
+		if err != nil {
+			SendError(w, http.StatusBadRequest, "模板检查失败: "+err.Error())
+			return
+		}
+		SendSuccess(w, result)
+		return
+	}
+
 	configContent, err := buildConfigContent(r, templateValidationNodes(), req.Content, target)
 	if err != nil {
 		SendError(w, http.StatusBadRequest, "模板检查失败: "+err.Error())
@@ -369,6 +379,13 @@ func (h *Handlers) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	if old, err := h.templateService.GetTemplateByID(ctx, id); err == nil && old.Name != tpl.Name {
+		// 配置策略的引用会跟着改名；通用模板里按名字写的基础配置不会，改名前要先改那里
+		if users := h.universalTemplatesUsingBase(ctx, old.Name); len(users) > 0 {
+			SendError(w, http.StatusConflict, fmt.Sprintf("通用模板 %s 把它用作基础配置，请先修改那里的名字再改名", strings.Join(users, "、")))
+			return
+		}
+	}
 	if err := h.templateService.UpdateTemplate(ctx, id, &tpl); err != nil {
 		SendError(w, http.StatusBadRequest, err.Error())
 		return
@@ -382,6 +399,53 @@ func (h *Handlers) UpdateTemplate(w http.ResponseWriter, r *http.Request) {
 	SendSuccess(w, tpl)
 }
 
+// universalTemplatesUsingBase 返回在 [targets] 里把 name 用作基础配置的通用模板。
+func (h *Handlers) universalTemplatesUsingBase(ctx context.Context, name string) []string {
+	templates, err := h.templateService.ListTemplates(ctx)
+	if err != nil {
+		return nil
+	}
+	var users []string
+	for _, t := range templates {
+		if !app.IsUniversalTemplate(t.Target) {
+			continue
+		}
+		for _, base := range app.UniversalBaseNames(t.Content) {
+			if base == name {
+				users = append(users, t.Name)
+				break
+			}
+		}
+	}
+	return users
+}
+
+// templateUsers 列出用到某个模板的配置策略与通用模板，删除前检查。
+func (h *Handlers) templateUsers(ctx context.Context, name string) []string {
+	var users []string
+	if policies, err := h.configPolicyService.List(ctx); err == nil {
+		var asTemplate, asBase []string
+		for _, p := range policies {
+			if p.TemplateName == name {
+				asTemplate = append(asTemplate, p.Name)
+			}
+			if p.BaseTemplateName == name {
+				asBase = append(asBase, p.Name)
+			}
+		}
+		if len(asTemplate) > 0 {
+			users = append(users, "配置策略 "+strings.Join(asTemplate, "、")+" 使用它")
+		}
+		if len(asBase) > 0 {
+			users = append(users, "配置策略 "+strings.Join(asBase, "、")+" 用它作基础配置")
+		}
+	}
+	if templates := h.universalTemplatesUsingBase(ctx, name); len(templates) > 0 {
+		users = append(users, "通用模板 "+strings.Join(templates, "、")+" 用它作基础配置")
+	}
+	return users
+}
+
 // DeleteTemplate 删除模板
 func (h *Handlers) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	id, err := urlParamInt64(r, "id")
@@ -391,6 +455,12 @@ func (h *Handlers) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+	if tpl, err := h.templateService.GetTemplateByID(ctx, id); err == nil {
+		if users := h.templateUsers(ctx, tpl.Name); len(users) > 0 {
+			SendError(w, http.StatusConflict, "模板正在被使用："+strings.Join(users, "；"))
+			return
+		}
+	}
 	if err := h.templateService.DeleteTemplate(ctx, id); err != nil {
 		SendError(w, http.StatusNotFound, err.Error())
 		return
@@ -1227,6 +1297,7 @@ func (h *Handlers) ConvertSubscription(w http.ResponseWriter, r *http.Request) {
 	}
 
 	templateContent := ""
+	templateTarget := ""
 	targetFallback := "stash"
 	if params.templateID > 0 {
 		var tpl *database.Template
@@ -1236,6 +1307,7 @@ func (h *Handlers) ConvertSubscription(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		templateContent = tpl.Content
+		templateTarget = tpl.Target
 		targetFallback = tpl.Target
 	}
 
@@ -1245,6 +1317,11 @@ func (h *Handlers) ConvertSubscription(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	templateContent, _, err = h.templateContentForTarget(ctx, templateContent, templateTarget, target, "")
+	if err != nil {
+		http.Error(w, "生成配置失败: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	configContent, err := buildConfigContent(r, proxyNodes, templateContent, target)
 	if err != nil {
 		http.Error(w, "生成配置失败: "+err.Error(), http.StatusInternalServerError)
@@ -1316,10 +1393,11 @@ func (h *Handlers) GenerateConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 获取模板内容
-	var templateContent string
+	var templateContent, templateTarget string
 	if policy.TemplateName != "" {
 		if tpl, err := h.templateService.GetTemplateByName(ctx, policy.TemplateName); err == nil {
 			templateContent = tpl.Content
+			templateTarget = tpl.Target
 		}
 	}
 
@@ -1347,6 +1425,12 @@ func (h *Handlers) GenerateConfig(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.recordConfigAccess(r, policy, token, http.StatusInternalServerError, false, false, nil, "配置策略目标类型无效: "+err.Error())
 		http.Error(w, "配置策略目标类型无效: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	templateContent, _, err = h.templateContentForTarget(ctx, templateContent, templateTarget, target, policy.BaseTemplateName)
+	if err != nil {
+		h.recordConfigAccess(r, policy, token, http.StatusInternalServerError, false, false, nil, "生成配置失败: "+err.Error())
+		http.Error(w, "生成配置失败: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	configContent, err := buildConfigContent(r, proxyNodes, templateContent, target)
@@ -1471,6 +1555,68 @@ var ruleSetPathPattern = regexp.MustCompile(`/rulesets/[^\s",]+`)
 func isURLChar(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
 		strings.IndexByte("-._~:/%@", c) >= 0
+}
+
+// templateContentForTarget 返回生成 target 格式要用的模板：通用（TOML）模板翻译成该格式的原生模板并入基础配置，
+// 其他模板原样返回。
+// base 是配置策略单独指定的基础配置，留空时用模板里写的。
+func (h *Handlers) templateContentForTarget(ctx context.Context, content, templateTarget, target, base string) (string, []string, error) {
+	if !app.IsUniversalTemplate(templateTarget) || strings.TrimSpace(content) == "" {
+		return content, nil, nil
+	}
+	return app.TranslateUniversalTemplate(content, target, app.UniversalOptions{Load: h.templateLoader(ctx), Base: base})
+}
+
+// templateLoader 按名称读取模板，给通用模板读取基础配置。
+func (h *Handlers) templateLoader(ctx context.Context) app.TemplateLoader {
+	return func(name string) (string, string, error) {
+		if h.templateService == nil {
+			return "", "", fmt.Errorf("模板服务不可用")
+		}
+		tpl, err := h.templateService.GetTemplateByName(ctx, name)
+		if err != nil || tpl == nil {
+			return "", "", fmt.Errorf("没有这个模板")
+		}
+		return tpl.Content, tpl.Target, nil
+	}
+}
+
+// validateUniversalTemplate 把通用模板逐个格式生成一遍：TOML 生成失败说明模板本身有问题，直接报错；
+// 其他格式各自报告生成失败或去掉了什么。规则检查只对 TOML 结果做一次。
+func (h *Handlers) validateUniversalTemplate(r *http.Request, content string) (templateValidationResult, error) {
+	ctx := r.Context()
+	loader := h.templateLoader(ctx)
+	result := templateValidationResult{}
+	failed := 0
+	for _, target := range app.UniversalCheckTargets {
+		check := templateTargetCheck{Target: target}
+		native, warnings, err := app.TranslateUniversalTemplate(content, target, app.UniversalOptions{Load: loader})
+		check.Warnings = warnings
+		configContent := ""
+		if err == nil {
+			configContent, err = buildConfigContent(r, templateValidationNodes(), native, target)
+		}
+		switch {
+		case err != nil && target == app.TargetTOML:
+			return result, err
+		case err != nil:
+			check.Error = err.Error()
+			failed++
+		case target == app.TargetTOML:
+			result.Warnings = lintGeneratedTemplate(ctx, h, target, configContent)
+			result.WarningSummary = summarizeLintWarnings(result.Warnings)
+		}
+		result.Targets = append(result.Targets, check)
+	}
+	switch {
+	case failed > 0:
+		result.Message = fmt.Sprintf("模板可用，但有 %d 个格式生成失败", failed)
+	case len(result.Warnings) > 0:
+		result.Message = fmt.Sprintf("模板可生成，但发现 %d 个规则问题", len(result.Warnings))
+	default:
+		result.Message = "模板检查通过"
+	}
+	return result, nil
 }
 
 func buildConfigContent(r *http.Request, proxyNodes []*app.ProxyNode, templateContent, target string) (string, error) {
@@ -1823,7 +1969,6 @@ type ExportPayload struct {
 	ConfigPolicies []*database.ConfigPolicy `json:"config_policies"`
 	RuleSources    []database.RuleSource    `json:"rule_sources"`
 }
-
 
 // ExportData 导出所有数据为 JSON 文件
 func (h *Handlers) ExportData(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Pencil, Trash2, CheckCircle2, FileCode2, Globe, GlobeLock, ExternalLink } from "lucide-react";
 import CodeEditor from "@/components/shared/code-editor";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { TARGETS, targetLabel } from "@/lib/options";
+import { TEMPLATE_TYPES, targetLabel, templateTypeLabel } from "@/lib/options";
+
+type TargetCheck = { target: string; error?: string; warnings?: string[] };
+type ValidationResult = { message: string; warnings?: string[]; targets?: TargetCheck[] };
+type ValidState = ValidationResult & { ok: boolean };
 
 const emptyForm = { name: "", description: "", content: "", target: "mihomo", is_public: false, tags: "" };
 
@@ -35,7 +39,7 @@ export default function TemplatesPage() {
   const [form, setForm] = useState(emptyForm);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [validating, setValidating] = useState(false);
-  const [validResult, setValidResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [validResult, setValidResult] = useState<ValidState | null>(null);
 
   const { data: templates, isLoading } = useQuery({
     queryKey: ["templates"],
@@ -98,8 +102,8 @@ export default function TemplatesPage() {
     setValidating(true);
     setValidResult(null);
     try {
-      await post("/api/templates/validate", { content: form.content, target: form.target });
-      setValidResult({ ok: true, message: "模板格式有效" });
+      const res = await post<ValidationResult>("/api/templates/validate", { content: form.content, target: form.target });
+      setValidResult({ ok: true, ...res });
     } catch (e: unknown) {
       setValidResult({ ok: false, message: e instanceof Error ? e.message : "校验失败" });
     } finally {
@@ -107,7 +111,7 @@ export default function TemplatesPage() {
     }
   }
 
-  const exampleUrl = TARGETS.find((t) => t.value === form.target)?.example;
+  const exampleUrl = TEMPLATE_TYPES.find((t) => t.value === form.target)?.example;
 
   return (
     <Page>
@@ -131,7 +135,7 @@ export default function TemplatesPage() {
                 <CardTitle className="truncate">{t.name}</CardTitle>
                 {t.description && <CardDescription className="line-clamp-2">{t.description}</CardDescription>}
                 <CardAction className="flex gap-1.5">
-                  <Badge variant="outline">{targetLabel(t.target)}</Badge>
+                  <Badge variant="outline">{templateTypeLabel(t.target)}</Badge>
                   {t.is_public && <Badge variant="secondary">公开</Badge>}
                 </CardAction>
               </CardHeader>
@@ -182,9 +186,9 @@ export default function TemplatesPage() {
                     </Button>
                   )}
                 </div>
-                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
+                <Select items={TEMPLATE_TYPES} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
                   <SelectTrigger id="tpl-target" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{TEMPLATE_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                 </Select>
               </Field>
             </div>
@@ -206,7 +210,12 @@ export default function TemplatesPage() {
                 placeholder="模板内容…"
                 className="h-96"
               />
-              {validResult?.ok && <FieldDescription className="text-emerald-500">{validResult.message}</FieldDescription>}
+              {form.target === "toml" && !validResult && (
+                <FieldDescription>
+                  通用模板：分组、规则、规则集写一份，可以生成所有输出格式。各格式自己的设置（DNS、入站、MITM 等）写在同格式的模板里，用 [targets.格式] base 引用。
+                </FieldDescription>
+              )}
+              {validResult?.ok && <ValidationSummary result={validResult} />}
               {validResult && !validResult.ok && <FieldError>{validResult.message}</FieldError>}
             </Field>
             <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
@@ -238,5 +247,43 @@ export default function TemplatesPage() {
         onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
       />
     </Page>
+  );
+}
+
+function ValidationSummary({ result }: { result: ValidState }) {
+  const clean = !result.warnings?.length && !result.targets?.some((t) => t.error || t.warnings?.length);
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <FieldDescription className={clean ? "text-emerald-500" : "text-amber-600 dark:text-amber-400"}>{result.message}</FieldDescription>
+      {result.targets && (
+        <ul className="flex flex-col gap-1.5">
+          {result.targets.map((t) => (
+            <li key={t.target} className="flex flex-col gap-0.5">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline">{targetLabel(t.target)}</Badge>
+                {t.error ? (
+                  <span className="text-destructive">生成失败：{t.error}</span>
+                ) : t.warnings?.length ? (
+                  <span className="text-amber-600 dark:text-amber-400">可生成，去掉了 {t.warnings.length} 项</span>
+                ) : (
+                  <span className="text-emerald-500">可生成</span>
+                )}
+              </div>
+              {!t.error && t.warnings?.map((w) => (
+                <span key={w} className="pl-2 text-muted-foreground">· {w}</span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!!result.warnings?.length && (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer">规则问题 {result.warnings.length} 个</summary>
+          <ul className="mt-1 flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+            {result.warnings.map((w, i) => <li key={i}>· {w}</li>)}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }

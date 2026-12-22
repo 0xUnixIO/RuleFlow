@@ -40,26 +40,86 @@ proxy-groups:
 
 `url` 和 `benchmark-url` 可混写；生成时按目标客户端自动规范化（Clash Meta 输出 `url`，Stash 输出 `benchmark-url`）。
 
-## TOML
+## TOML（通用模板）
 
-TOML 模板就是最终配置本身。生成时服务端只做三件事，其余内容（规则、规则集、其他配置表）原样输出：
+TOML 模板有两种用法：
 
-- 把订阅节点写进 `[[nodes]]`，命名与其他目标一致；TOML 表达不了的节点类型不写。
-- 展开 `[[groups]]` 的 `proxies`：`__NODES__` 换成节点名，不存在的成员丢掉；`selected` 不是成员时改为第一个成员。
-- 去掉策略不存在的规则。
-
-`[[groups]]` 支持以下扩展字段，生成后删除：
+- **生成 TOML 配置**：模板就是最终配置。生成时服务端写入订阅节点（`[[nodes]]`，TOML 表达不了的节点类型不写）、展开 `[[groups]]` 成员（`__NODES__`、`filter`、`exclude-filter`；`selected` 不是成员时改为第一个成员）、去掉策略不存在的规则，其余内容原样输出。
+- **生成其他格式**：配置策略的输出格式选 Surge、mihomo、Stash 或 sing-box 时，分组、规则、规则集翻译成该格式的写法，并入该格式的基础配置，再按该格式生成。一份 TOML 模板就能给所有格式用。
 
 ```toml
 [[groups]]
 name = "🇺🇸 美国"
-kind = "url-test"
+kind = "url-test"              # select / url-test / fallback / load-balance
 proxies = ["__NODES__"]
-filter = "US|美国"          # 正则，仅匹配的节点进入该组
-exclude-filter = "测试"      # 在 filter 结果中再排除
+filter = "US|美国"             # 正则，仅匹配的节点进入该组
+exclude-filter = "测试"        # 在 filter 结果中再排除
+url = "http://cp.cloudflare.com/generate_204"
+interval = 600                 # 秒
 ```
 
-规则集写在 `[[rule_sets]]`，`url` 写本服务的 `/rulesets/<名称>?target=sing-box` 时，生成时补成完整地址。完整示例见 [`template/config.toml`](../template/config.toml)。
+### 基础配置
+
+每个格式自己的设置（日志、DNS、入站、MITM、脚本等）写在同格式的普通模板里，用 `[targets.<格式>]` 引用：
+
+```toml
+[targets.surge]
+base = "Surge 基础"            # 模板名称
+[targets.sing-box]
+base = "sing-box 基础"
+rule_set_options = { update_interval = "1d" }   # 给每个规则集附加的字段，{name} 换成规则集名
+[targets.mihomo]
+base = "mihomo 基础"
+rule_set_options = { interval = 86400, path = "./ruleset/{name}.txt" }
+```
+
+基础配置一般不写分组和规则；写了也可以：基础配置的规则排在模板规则之前，分组与模板同名时以模板为准，兜底规则用模板的。没指定基础配置的格式使用内置的最简配置。格式名有 `toml`、`surge`、`mihomo`、`stash`、`sing-box`，`yaml` 输出沿用 `mihomo` 的设置。
+
+### 规则集
+
+```toml
+[[rule_sets]]
+name = "domestic"
+url = "https://ruleset.skk.moe/List/non_ip/domestic.conf"   # 也可写 source = "skk:non_ip/domestic"
+[[rule_sets]]
+name = "need_direct"
+url = "/rulesets/need_direct?target=surge"                 # 也可写 source = "ruleflow:need_direct"
+```
+
+`url` 是 ruleset.skk.moe 的列表或本服务的 `/rulesets/` 时，生成各格式时换成该格式的地址：mihomo / Stash 用 Clash 版文本，sing-box 用对应的规则集文件，Surge 的域名集写成 `DOMAIN-SET`。其他地址按 Surge 格式的规则列表处理，sing-box 用不了。`behavior`（classical / domain / ipcidr）一般不用写。只输出被规则引用到的规则集；`/rulesets/` 路径生成时补成完整地址。
+
+### 按格式取舍
+
+```toml
+rules = [
+  "RULE-SET,home,🏠 Home",
+  { rule = "RULE-SET,home,DIRECT", only = ["toml"] },
+  { rule = "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP", except = ["toml"] },
+  "MATCH,🚀 Proxy",
+]
+
+[[groups]]
+name = "🏠 Home"
+kind = "select"
+proxies = ["__NODES__"]
+filter = "wireguard-home"
+except = ["toml"]              # 不用于 TOML；only = [...] 则只用于这些格式
+[groups.mihomo]                # 只加给 mihomo 的字段
+hidden = true
+```
+
+分组被某个格式排除时，指向它的规则随之去掉。
+
+### 规则写法
+
+规则统一写成 `类型,内容,策略[,选项]`，生成时换成各格式的写法：
+
+- `MATCH` / `FINAL`、`DEST-PORT` / `DST-PORT`、`PROTOCOL,TCP|UDP` / `NETWORK` 互通；
+- `REJECT-DROP`、`REJECT-NO-DROP` 在各格式写成它支持的拒绝方式（sing-box 是 `reject` 动作）；
+- `no-resolve`、`extended-matching` 这类选项只保留该格式认识的；
+- sing-box 写成路由规则，相邻且条件同类、去向相同的合并成一条，`MATCH` 写成 `route.final`。
+
+某个格式不支持的规则（例如 TOML、sing-box 没有 `GEOIP`）会去掉。模板页的“校验”会逐个格式生成一遍，列出生成失败的格式和去掉的内容。完整示例见 [`template/config.toml`](../template/config.toml)。
 
 ## Surge（INI）
 

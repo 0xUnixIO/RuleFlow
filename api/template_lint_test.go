@@ -222,6 +222,22 @@ url = "https://example.com/rulesets/cn?target=sing-box"
 	}
 }
 
+// 远程规则集是 Surge 格式的列表，域名集按 domain-list 解析。
+func TestCollectTOMLLintInputsInfersRemoteFormat(t *testing.T) {
+	_, refs, _ := collectTOMLLintInputs(`rules = ["RULE-SET,cdn,Proxy", "RULE-SET,global,Proxy", "MATCH,Proxy"]
+
+[[rule_sets]]
+name = "cdn"
+url = "https://ruleset.skk.moe/List/domainset/cdn.conf"
+[[rule_sets]]
+name = "global"
+url = "https://ruleset.skk.moe/List/non_ip/global.conf"
+`)
+	if len(refs) != 2 || refs[0].Format != "domain-list" || refs[1].Format != "surge" {
+		t.Fatalf("格式推断不对: %+v", refs)
+	}
+}
+
 func TestRuleContentChecksSkipTypeOrder(t *testing.T) {
 	rules := []lintRule{
 		{Type: "IP-CIDR", Payload: "10.0.0.0/8", Policy: "DIRECT", Line: 1, Source: "template"},

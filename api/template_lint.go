@@ -31,9 +31,17 @@ type remoteRuleSetCachePayload struct {
 }
 
 type templateValidationResult struct {
-	Message        string         `json:"message"`
-	Warnings       []string       `json:"warnings,omitempty"`
-	WarningSummary map[string]int `json:"warning_summary,omitempty"`
+	Message        string                `json:"message"`
+	Warnings       []string              `json:"warnings,omitempty"`
+	WarningSummary map[string]int        `json:"warning_summary,omitempty"`
+	Targets        []templateTargetCheck `json:"targets,omitempty"`
+}
+
+// templateTargetCheck 是通用模板在某个格式下的生成结果：失败原因，或生成时去掉了什么。
+type templateTargetCheck struct {
+	Target   string   `json:"target"`
+	Error    string   `json:"error,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type lintRule struct {
@@ -157,7 +165,19 @@ func collectTOMLLintInputs(configContent string) ([]lintRule, []ruleSetReference
 		}
 		providers[strings.TrimSpace(rs.Name)] = yamlRuleProvider{URL: source}
 	}
-	return parseRulesToLintRules(doc.Rules), buildYAMLRuleSetRefs(doc.Rules, providers), nil
+	refs := buildYAMLRuleSetRefs(doc.Rules, providers)
+	// TOML 的规则集是 Surge 格式的列表（域名集在 /domainset/ 下），按地址推断格式
+	for i := range refs {
+		if refs[i].Format != "" {
+			continue
+		}
+		kind := "RULE-SET"
+		if strings.Contains(refs[i].Source, "/domainset/") {
+			kind = "DOMAIN-SET"
+		}
+		refs[i].Format = inferRuleSetFormat(refs[i].Source, kind)
+	}
+	return parseRulesToLintRules(doc.Rules), refs, nil
 }
 
 func collectYAMLLintInputs(configContent string) ([]lintRule, []ruleSetReference, []string) {

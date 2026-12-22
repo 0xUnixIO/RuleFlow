@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateNodeData } from "@/lib/queries";
 import { get, post, put, del, patch } from "@/lib/api";
 import type { Node, NodeStats } from "@/types";
 import { toast } from "sonner";
@@ -106,8 +107,7 @@ export default function NodesPage() {
       editId ? put(`/api/nodes/${editId}`, data) : post("/api/nodes", data),
     onSuccess: () => {
       toast.success(editId ? "已更新" : "已创建");
-      qc.invalidateQueries({ queryKey: ["nodes"] });
-      qc.invalidateQueries({ queryKey: ["nodeStats"] });
+      invalidateNodeData(qc);
       setDialogOpen(false);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -117,8 +117,7 @@ export default function NodesPage() {
     mutationFn: (id: number) => del(`/api/nodes/${id}`),
     onSuccess: () => {
       toast.success("已删除");
-      qc.invalidateQueries({ queryKey: ["nodes"] });
-      qc.invalidateQueries({ queryKey: ["nodeStats"] });
+      invalidateNodeData(qc);
       setDeleteId(null);
     },
     onError: (e: Error) => toast.error(e.message),
@@ -128,8 +127,7 @@ export default function NodesPage() {
     mutationFn: (links: string) => post("/api/nodes/import", { content: links }),
     onSuccess: () => {
       toast.success("节点导入成功");
-      qc.invalidateQueries({ queryKey: ["nodes"] });
-      qc.invalidateQueries({ queryKey: ["nodeStats"] });
+      invalidateNodeData(qc);
       setImportOpen(false);
       setImportText("");
     },
@@ -140,8 +138,7 @@ export default function NodesPage() {
     mutationFn: (data: { action: string; ids: number[] }) => patch("/api/nodes/batch", data),
     onSuccess: () => {
       toast.success("批量操作完成");
-      qc.invalidateQueries({ queryKey: ["nodes"] });
-      qc.invalidateQueries({ queryKey: ["nodeStats"] });
+      invalidateNodeData(qc);
       setSelected(new Set());
     },
     onError: (e: Error) => toast.error(e.message),

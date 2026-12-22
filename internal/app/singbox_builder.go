@@ -391,11 +391,10 @@ func expandSingBoxOutboundGroups(root map[string]interface{}, nodeNames []string
 		}
 
 		filterPattern, _ := outbound["filter"].(string)
+		excludePattern, _ := outbound["exclude-filter"].(string)
 		delete(outbound, "filter")
-		var filterMatcher func(string) bool
-		if filterPattern != "" {
-			filterMatcher, _ = compileNodeNameMatcher(filterPattern)
-		}
+		delete(outbound, "exclude-filter")
+		filterMatcher := nodeNameFilter(filterPattern, excludePattern)
 
 		filterNames := func(names []string) []string {
 			if filterMatcher == nil {

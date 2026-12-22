@@ -1,5 +1,6 @@
 import { useState, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { invalidateNodeData } from "@/lib/queries";
 import { get, post, put, del } from "@/lib/api";
 import type { Subscription, Node } from "@/types";
 import { toast } from "sonner";
@@ -274,7 +275,7 @@ export default function SubscriptionsPage() {
         : post("/api/subscriptions", data),
     onSuccess: () => {
       toast.success(editId ? "订阅已更新" : "订阅已创建");
-      queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      invalidateNodeData(queryClient);
       setDialogOpen(false);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -284,7 +285,7 @@ export default function SubscriptionsPage() {
     mutationFn: (id: number) => del(`/api/subscriptions/${id}`),
     onSuccess: () => {
       toast.success("订阅已删除");
-      queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      invalidateNodeData(queryClient);
       setDeleteTarget(null);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -294,7 +295,7 @@ export default function SubscriptionsPage() {
     mutationFn: () => post("/api/subscriptions/sync"),
     onSuccess: () => {
       toast.success("全量同步已触发");
-      queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+      invalidateNodeData(queryClient);
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -336,7 +337,7 @@ export default function SubscriptionsPage() {
       try {
         await post(`/api/subscriptions/${id}/sync`);
         toast.success("同步已触发");
-        queryClient.invalidateQueries({ queryKey: ["subscriptions"] });
+        invalidateNodeData(queryClient);
       } catch (err: unknown) {
         toast.error(err instanceof Error ? err.message : "同步失败");
       } finally {

@@ -19,11 +19,12 @@ import { Page, PageHeader } from "@/components/layout/page-header";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import { TARGETS, targetLabel, templateTargetsFor } from "@/lib/options";
+import { TARGETS, baseTemplateTargetsFor, targetLabel, templateTargetsFor } from "@/lib/options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, Pencil, Trash2, Copy, RefreshCw, ShieldCheck, Link2 } from "lucide-react";
 
-const emptyForm = { name: "", description: "", target: "mihomo", template_name: "", enabled: true, subscription_ids: [] as number[], node_ids: [] as number[] };
+const emptyForm = { name: "", description: "", target: "mihomo", template_name: "", base_template_name: "", enabled: true, subscription_ids: [] as number[], node_ids: [] as number[] };
+const TEMPLATE_DEFAULT_BASE = "__template__";
 
 export default function ConfigsPage() {
   const qc = useQueryClient();
@@ -44,7 +45,17 @@ export default function ConfigsPage() {
   // 只列出当前输出格式能用的模板
   const templateItems = (templates ?? [])
     .filter((t) => templateTargetsFor(form.target).includes(t.target))
-    .map((t) => ({ value: t.name, label: t.name }));
+    .map((t) => ({ value: t.name, label: t.target === "toml" && form.target !== "toml" ? `${t.name}（通用）` : t.name }));
+  // 选了通用模板、输出其他格式时，可以单独指定基础配置（同格式的模板）
+  const usesUniversal = form.target !== "toml" && (templates ?? []).some((t) => t.name === form.template_name && t.target === "toml");
+  const baseFits = (name: string, target: string) =>
+    !name || (templates ?? []).some((t) => t.name === name && baseTemplateTargetsFor(target).includes(t.target));
+  const baseItems = [
+    { value: TEMPLATE_DEFAULT_BASE, label: "用模板里指定的" },
+    ...(templates ?? [])
+      .filter((t) => baseTemplateTargetsFor(form.target).includes(t.target))
+      .map((t) => ({ value: t.name, label: t.name })),
+  ];
 
   const saveMut = useMutation({
     mutationFn: (data: typeof form) =>
@@ -72,7 +83,7 @@ export default function ConfigsPage() {
     setEditId(p.id);
     setForm({
       name: p.name, description: p.description, target: p.target,
-      template_name: p.template_name, enabled: p.enabled,
+      template_name: p.template_name, base_template_name: p.base_template_name || "", enabled: p.enabled,
       subscription_ids: p.subscription_ids || [], node_ids: p.node_ids || [],
     });
     setDialogOpen(true);
@@ -170,7 +181,7 @@ export default function ConfigsPage() {
             <div className="grid grid-cols-2 gap-3">
               <Field>
                 <FieldLabel htmlFor="policy-target">目标格式</FieldLabel>
-                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v, template_name: templateFits(f.template_name, v) ? f.template_name : "" }))}>
+                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v, template_name: templateFits(f.template_name, v) ? f.template_name : "", base_template_name: baseFits(f.base_template_name, v) ? f.base_template_name : "" }))}>
                   <SelectTrigger id="policy-target" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                 </Select>
@@ -183,6 +194,20 @@ export default function ConfigsPage() {
                 </Select>
               </Field>
             </div>
+            {usesUniversal && (
+              <Field>
+                <FieldLabel htmlFor="policy-base">基础配置</FieldLabel>
+                <Select
+                  items={baseItems}
+                  value={form.base_template_name || TEMPLATE_DEFAULT_BASE}
+                  onValueChange={(v) => setForm((f) => ({ ...f, base_template_name: !v || v === TEMPLATE_DEFAULT_BASE ? "" : v }))}
+                >
+                  <SelectTrigger id="policy-base" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>{baseItems.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
+                </Select>
+                <FieldDescription>通用模板只管分组和规则；{targetLabel(form.target)} 自己的设置（DNS、入站等）取自这里选的同格式模板。</FieldDescription>
+              </Field>
+            )}
             <Field>
               <FieldLabel htmlFor="policy-desc">描述</FieldLabel>
               <Textarea id="policy-desc" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} rows={2} />
