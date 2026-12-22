@@ -129,3 +129,22 @@ func TestReplaceTemplateRuntimePlaceholdersLeavesAbsoluteURLUntouched(t *testing
 		t.Fatalf("绝对 URL 不应被改写，实际为 %q", got)
 	}
 }
+
+func TestReplaceTemplateRuntimePlaceholdersSkipsRuleSetPathInsideAbsoluteURL(t *testing.T) {
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8080/subscribe?token=abc", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("X-Forwarded-Host", "sub.example.com")
+
+	content := "url: https://sub.example.com/rulesets/a?target=surge\n" +
+		"url: http://10.0.0.2:8080/rulesets/b\n" +
+		"RULE-SET,/rulesets/c?target=surge,DIRECT\n" +
+		`{"url": "/rulesets/d?target=sing-box"}`
+	got := replaceTemplateRuntimePlaceholders(req, content)
+	want := "url: https://sub.example.com/rulesets/a?target=surge\n" +
+		"url: http://10.0.0.2:8080/rulesets/b\n" +
+		"RULE-SET,https://sub.example.com/rulesets/c?target=surge,DIRECT\n" +
+		`{"url": "https://sub.example.com/rulesets/d?target=sing-box"}`
+	if got != want {
+		t.Fatalf("期望为 %q，实际为 %q", want, got)
+	}
+}

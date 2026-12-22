@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -45,6 +46,7 @@ func BuildSingBoxFromTemplateContent(nodes []*ProxyNode, templateContent string)
 		return "", err
 	}
 	pruneSingBoxRouteRulesWithMissingOutbounds(parsed)
+	normalizeSingBoxLocalRuleSets(parsed)
 
 	formatted, err := json.MarshalIndent(parsed, "", "  ")
 	if err != nil {
@@ -617,6 +619,32 @@ func singBoxKnownOutboundTags(root map[string]interface{}) map[string]struct{} {
 	return known
 }
 
+// normalizeSingBoxLocalRuleSets 修正引用本服务规则源（/rulesets/<名称>）的远程规则集：
+// 本服务给 sing-box 输出的是二进制规则集，格式与 target 由服务端决定，不看模板里怎么写。
+// 只认相对路径：模板里的 /rulesets/ 在生成之后才补成完整地址。
+func normalizeSingBoxLocalRuleSets(root map[string]interface{}) {
+	route, _ := root["route"].(map[string]interface{})
+	ruleSets, _ := route["rule_set"].([]interface{})
+	for _, item := range ruleSets {
+		rs, ok := item.(map[string]interface{})
+		if !ok || rs["type"] != "remote" {
+			continue
+		}
+		raw, _ := rs["url"].(string)
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(u.Path, "/rulesets/") {
+			continue
+		}
+		q := u.Query()
+		if q.Get("target") != "sing-box" {
+			q.Set("target", "sing-box")
+			u.RawQuery = q.Encode()
+			rs["url"] = u.String()
+		}
+		rs["format"] = "binary"
+	}
+}
+
 func isSingBoxGroupType(outboundType string) bool {
 	switch strings.ToLower(strings.TrimSpace(outboundType)) {
 	case "selector", "urltest", "url-test", "fallback", "load_balance", "load-balance":
@@ -625,7 +653,6 @@ func isSingBoxGroupType(outboundType string) bool {
 		return false
 	}
 }
-
 
 var trailingCommaRe = regexp.MustCompile(`,(\s*[}\]])`)
 

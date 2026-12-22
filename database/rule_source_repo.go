@@ -227,6 +227,23 @@ func (r *RuleSourceRepo) UpdateSyncResult(ctx context.Context, id int64, rawCont
 	return nil
 }
 
+// UpdateSyncError 记录一次失败的同步：更新尝试时间和错误，保留已有的规则内容。
+func (r *RuleSourceRepo) UpdateSyncError(ctx context.Context, id int64, syncErr error) error {
+	msg := "同步失败"
+	if syncErr != nil {
+		msg = syncErr.Error()
+	}
+	query := `
+		UPDATE rule_sources
+		SET last_synced_at = CURRENT_TIMESTAMP, last_sync_error = $2
+		WHERE id = $1
+	`
+	if _, err := r.db.Pool.Exec(ctx, query, id, msg); err != nil {
+		return fmt.Errorf("记录规则源同步错误失败: %w", err)
+	}
+	return nil
+}
+
 func ParseRuleSourceContent(rawContent string, sourceFormat string) (json.RawMessage, int, error) {
 	rules, err := app.ParseRuleSet(rawContent, sourceFormat)
 	if err != nil {

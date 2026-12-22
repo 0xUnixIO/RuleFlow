@@ -495,3 +495,55 @@ func TestBuildSingBoxSupportsFlatSecurityTLSOption(t *testing.T) {
 		t.Fatalf("期望从 security=tls 生成 sing-box tls 对象，实际配置为:\n%s", config)
 	}
 }
+
+// 本服务的 /rulesets/ 给 sing-box 输出二进制规则集：生成时格式与 target 以服务端为准，
+// 模板写错（source、别的 target、不写 target）都会被纠正；外部规则集与写全的地址保持原样。
+func TestBuildSingBoxNormalizesLocalRuleSets(t *testing.T) {
+	nodes := []*ProxyNode{{Protocol: "anytls", Name: "US Node", Server: "us.example.com", Port: 443,
+		Options: map[string]interface{}{"password": "pw", "sni": "us.example.com"}}}
+	template := `{
+  "outbounds": [{"type": "selector", "tag": "Proxy", "outbounds": ["__NODES__"]}, "__OUTBOUNDS__"],
+  "route": {
+    "rule_set": [
+      {"type": "remote", "tag": "a", "format": "source", "url": "/rulesets/ai_ai?target=sing-box"},
+      {"type": "remote", "tag": "b", "format": "binary", "url": "/rulesets/need_direct?target=sing-box"},
+      {"type": "remote", "tag": "c", "format": "source", "url": "/rulesets/china_ip"},
+      {"type": "remote", "tag": "d", "format": "source", "url": "/rulesets/x?target=surge&v=2"},
+      {"type": "remote", "tag": "e", "format": "source", "url": "https://ruleset.skk.moe/sing-box/non_ip/ai.json"},
+      {"type": "remote", "tag": "f", "format": "source", "url": "https://other.example/rulesets/y"},
+      {"type": "local", "tag": "g", "format": "source", "path": "/rulesets/z.json"}
+    ],
+    "rules": [{"rule_set": ["a", "b", "c", "d", "e", "f", "g"], "outbound": "Proxy"}]
+  }
+}`
+	out, err := BuildSingBoxFromTemplateContent(nodes, template)
+	if err != nil {
+		t.Fatalf("生成失败: %v", err)
+	}
+	var cfg struct {
+		Route struct {
+			RuleSet []map[string]string `json:"rule_set"`
+		} `json:"route"`
+	}
+	if err := json.Unmarshal([]byte(out), &cfg); err != nil {
+		t.Fatalf("输出不是 JSON: %v", err)
+	}
+	want := map[string][2]string{
+		"a": {"binary", "/rulesets/ai_ai?target=sing-box"},
+		"b": {"binary", "/rulesets/need_direct?target=sing-box"},
+		"c": {"binary", "/rulesets/china_ip?target=sing-box"},
+		"d": {"binary", "/rulesets/x?target=sing-box&v=2"},
+		"e": {"source", "https://ruleset.skk.moe/sing-box/non_ip/ai.json"},
+		"f": {"source", "https://other.example/rulesets/y"},
+		"g": {"source", ""},
+	}
+	for _, rs := range cfg.Route.RuleSet {
+		w := want[rs["tag"]]
+		if rs["format"] != w[0] || rs["url"] != w[1] {
+			t.Fatalf("规则集 %s: format=%q url=%q，期望 %q %q", rs["tag"], rs["format"], rs["url"], w[0], w[1])
+		}
+	}
+	if len(cfg.Route.RuleSet) != len(want) {
+		t.Fatalf("规则集数量不对: %d", len(cfg.Route.RuleSet))
+	}
+}

@@ -1450,10 +1450,27 @@ func replaceTemplateRuntimePlaceholders(r *http.Request, content string) string 
 	if baseURL == "" {
 		return content
 	}
-	ruleSetPathPattern := regexp.MustCompile(`/rulesets/[^\s",]+`)
-	return ruleSetPathPattern.ReplaceAllStringFunc(content, func(path string) string {
-		return baseURL + path
-	})
+	// 只补全相对路径：前面紧挨着主机名、端口或路径字符的 /rulesets/ 属于已经写全的地址，不能再拼一次。
+	var out strings.Builder
+	last := 0
+	for _, loc := range ruleSetPathPattern.FindAllStringIndex(content, -1) {
+		if loc[0] > 0 && isURLChar(content[loc[0]-1]) {
+			continue
+		}
+		out.WriteString(content[last:loc[0]])
+		out.WriteString(baseURL)
+		out.WriteString(content[loc[0]:loc[1]])
+		last = loc[1]
+	}
+	out.WriteString(content[last:])
+	return out.String()
+}
+
+var ruleSetPathPattern = regexp.MustCompile(`/rulesets/[^\s",]+`)
+
+func isURLChar(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' ||
+		strings.IndexByte("-._~:/%@", c) >= 0
 }
 
 func buildConfigContent(r *http.Request, proxyNodes []*app.ProxyNode, templateContent, target string) (string, error) {
@@ -1471,7 +1488,12 @@ func buildConfigContent(r *http.Request, proxyNodes []*app.ProxyNode, templateCo
 		return replaceTemplateRuntimePlaceholders(r, configContent), nil
 	case "sing-box":
 		if templateContent != "" {
-			return app.BuildSingBoxFromTemplateContent(proxyNodes, replaceTemplateRuntimePlaceholders(r, templateContent))
+			// 先生成再补全 /rulesets/ 地址：生成时要按相对路径认出本服务的规则集
+			configContent, err := app.BuildSingBoxFromTemplateContent(proxyNodes, templateContent)
+			if err != nil {
+				return "", err
+			}
+			return replaceTemplateRuntimePlaceholders(r, configContent), nil
 		}
 		configContent, err := app.BuildSingBoxFromDefaultTemplate(proxyNodes)
 		if err != nil {
