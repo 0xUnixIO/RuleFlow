@@ -57,7 +57,6 @@ export interface Node {
 export interface NodeStats {
   total: number;
   enabled: number;
-  disabled: number;
   by_protocol: Record<string, number>;
   by_source: Record<string, number>;
 }
@@ -101,6 +100,7 @@ export interface RuleSource {
 export interface ConfigAccessLog {
   id: number;
   policy_id: number | null;
+  policy_name?: string;
   token: string;
   client_ip: string | null;
   user_agent: string;

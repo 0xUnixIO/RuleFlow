@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "@/lib/api";
 import type { ConfigAccessLog, ConfigPolicy } from "@/types";
@@ -7,9 +7,11 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, ScrollText, Search } from "lucide-react";
 import type { SelectOption } from "@/lib/options";
 
 const SUCCESS_ITEMS: SelectOption[] = [
@@ -41,23 +43,31 @@ export default function AccessLogsPage() {
   if (filters.policy_id) queryParams.set("policy_id", filters.policy_id);
   if (filters.success) queryParams.set("success", filters.success);
   if (filters.cache_hit) queryParams.set("cache_hit", filters.cache_hit);
-  if (filters.keyword) queryParams.set("keyword", filters.keyword);
 
-  const { data: logs, isLoading, refetch } = useQuery({
-    queryKey: ["accessLogs", filters],
+  const filtered = Boolean(filters.policy_id || filters.success || filters.cache_hit || filters.keyword);
+
+  const { keyword, ...serverFilters } = filters;
+  const { data: allLogs, isLoading, refetch } = useQuery({
+    queryKey: ["accessLogs", serverFilters],
     queryFn: () => get<ConfigAccessLog[]>(`/api/config-access-logs?${queryParams.toString()}`),
     refetchInterval: 30000,
   });
 
+  // 关键字在前端过滤：接口不支持关键字参数
+  const deferredKeyword = useDeferredValue(keyword.trim().toLowerCase());
+  const logs = deferredKeyword
+    ? allLogs?.filter((log) =>
+        [log.token, log.client_ip, log.user_agent, log.policy_name].some((v) => v?.toLowerCase().includes(deferredKeyword))
+      )
+    : allLogs;
+
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">访问日志</h1>
-          <p className="text-sm text-muted-foreground">配置访问历史记录</p>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => refetch()}><RefreshCw data-icon="inline-start" /> 刷新</Button>
-      </div>
+    <Page>
+      <PageHeader
+        title="访问日志"
+        description="订阅拉取记录，每 30 秒自动刷新"
+        actions={<Button variant="outline" size="sm" onClick={() => refetch()}><RefreshCw data-icon="inline-start" /> 刷新</Button>}
+      />
 
       <div className="flex flex-wrap gap-3">
         <Select items={policyItems} value={filters.policy_id || null} onValueChange={(v) => setFilters((f) => ({ ...f, policy_id: v ?? "" }))}>
@@ -78,14 +88,23 @@ export default function AccessLogsPage() {
             {CACHE_ITEMS.map((o) => <SelectItem key={o.value ?? ""} value={o.value}>{o.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Input placeholder="搜索…" className="w-48" value={filters.keyword} onChange={(e) => setFilters((f) => ({ ...f, keyword: e.target.value }))} />
+        <InputGroup className="w-56">
+          <InputGroupAddon><Search /></InputGroupAddon>
+          <InputGroupInput placeholder="搜索 Token、IP、UA…" value={filters.keyword} onChange={(e) => setFilters((f) => ({ ...f, keyword: e.target.value }))} />
+        </InputGroup>
       </div>
 
       {isLoading ? (
         <Skeleton className="h-64 rounded-xl" />
+      ) : !logs?.length ? (
+        <EmptyState
+          icon={ScrollText}
+          title={filtered ? "没有匹配的日志" : "暂无日志"}
+          description={filtered ? "换个筛选条件试试。" : "客户端拉取订阅后，这里会出现访问记录。"}
+        />
       ) : (
-        <Card className="overflow-hidden">
-            <Table containerClassName="max-h-[calc(100vh-300px)] overflow-y-auto">
+        <Card className="overflow-hidden py-0">
+            <Table containerClassName="max-h-[calc(100svh-280px)] overflow-y-auto">
               <TableHeader className="sticky top-0 z-10 bg-card">
                 <TableRow>
                   <TableHead>时间</TableHead>
@@ -98,14 +117,14 @@ export default function AccessLogsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {logs?.map((log) => (
+                {logs.map((log) => (
                   <TableRow key={log.id}>
                     <TableCell className="text-xs whitespace-nowrap">{formatTime(log.created_at)}</TableCell>
                     <TableCell className="font-mono text-xs max-w-[100px] truncate">{log.token}</TableCell>
                     <TableCell className="text-xs">{log.client_ip || "—"}</TableCell>
                     <TableCell>
                       <Badge variant={log.success ? "default" : "destructive"} className="text-xs">
-                        {log.success ? `${log.status_code}` : `${log.status_code}`}
+                        {log.status_code}
                       </Badge>
                     </TableCell>
                     <TableCell>
@@ -119,13 +138,10 @@ export default function AccessLogsPage() {
                     <TableCell className="text-xs max-w-[200px] truncate text-muted-foreground">{log.user_agent}</TableCell>
                   </TableRow>
                 ))}
-                {!logs?.length && (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">暂无日志</TableCell></TableRow>
-                )}
               </TableBody>
             </Table>
         </Card>
       )}
-    </div>
+    </Page>
   );
 }

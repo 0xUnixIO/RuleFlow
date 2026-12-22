@@ -16,3 +16,6 @@ export const TARGETS = [
 export function targetLabel(value: string): string {
   return TARGETS.find((t) => t.value === value)?.label ?? value;
 }
+
+// 后端支持的节点协议（节点表单与订阅“包含协议”过滤共用）
+export const NODE_PROTOCOLS = ["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic", "nyx", "tsubasa"];

@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Copy, ExternalLink, Shield } from "lucide-react";
+import { Copy, ExternalLink, FileCode2, FileText, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
 import { TARGETS } from "@/lib/options";
@@ -79,7 +81,7 @@ export default function ConverterPage() {
   return (
     <div className="min-h-screen bg-background">
       <Toaster theme="dark" position="bottom-right" richColors closeButton />
-      <div className="mx-auto max-w-4xl p-6 space-y-6">
+      <div className="mx-auto flex max-w-4xl flex-col gap-6 p-4 lg:p-6">
         <div className="flex items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <Shield className="size-5" />
@@ -91,40 +93,44 @@ export default function ConverterPage() {
         </div>
 
         <Card>
-          <CardContent className="pt-6 space-y-4">
-            <div className="space-y-2">
-              <Label>订阅 URL</Label>
-              <Input value={subUrl} onChange={(e) => setSubUrl(e.target.value)} placeholder="https://your-subscription-url..." />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>输出格式</Label>
-                <Select items={TARGETS} value={target} onValueChange={(v) => v && setTarget(v)}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
-                </Select>
+          <CardContent>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="cv-url">订阅 URL</FieldLabel>
+                <Input id="cv-url" value={subUrl} onChange={(e) => setSubUrl(e.target.value)} placeholder="https://your-subscription-url..." />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field>
+                  <FieldLabel htmlFor="cv-target">输出格式</FieldLabel>
+                  <Select items={TARGETS} value={target} onValueChange={(v) => v && setTarget(v)}>
+                    <SelectTrigger id="cv-target" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
+                  </Select>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="cv-template">模板</FieldLabel>
+                  <Select items={templateItems} value={selectedTemplate?.name ?? null} onValueChange={setChosenTemplate} disabled={filteredTemplates.length === 0}>
+                    <SelectTrigger id="cv-template" className="w-full">
+                      <SelectValue placeholder={filteredTemplates.length === 0 ? "暂无可用模板" : "选择模板"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {templateItems.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </Field>
               </div>
-              <div className="space-y-2">
-                <Label>模板</Label>
-                <Select items={templateItems} value={selectedTemplate?.name ?? null} onValueChange={setChosenTemplate} disabled={filteredTemplates.length === 0}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder={filteredTemplates.length === 0 ? "暂无可用模板" : "选择模板"} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {templateItems.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            {convertUrl && (
-              <div className="space-y-2">
-                <Label>生成的 URL</Label>
-                <div className="flex gap-2">
-                  <Input readOnly value={convertUrl} className="font-mono text-xs" />
-                  <Button variant="outline" size="icon" aria-label="复制 URL" onClick={copyUrl}><Copy /></Button>
-                </div>
-              </div>
-            )}
+              {convertUrl && (
+                <Field>
+                  <FieldLabel htmlFor="cv-result">生成的 URL</FieldLabel>
+                  <InputGroup>
+                    <InputGroupInput id="cv-result" readOnly value={convertUrl} className="font-mono text-xs" />
+                    <InputGroupAddon align="inline-end">
+                      <InputGroupButton size="icon-xs" aria-label="复制 URL" onClick={copyUrl}><Copy /></InputGroupButton>
+                    </InputGroupAddon>
+                  </InputGroup>
+                </Field>
+              )}
+            </FieldGroup>
           </CardContent>
         </Card>
 
@@ -135,24 +141,40 @@ export default function ConverterPage() {
           </TabsList>
           <TabsContent value="preview">
             <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle className="text-base">预览</CardTitle>
-                {loading && <Badge variant="outline">加载中…</Badge>}
+              <CardHeader>
+                <CardTitle>预览</CardTitle>
+                {loading && (
+                  <CardAction><Badge variant="outline"><Spinner data-icon="inline-start" /> 加载中</Badge></CardAction>
+                )}
               </CardHeader>
               <CardContent>
-                <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap">
-                  {(previewPath && preview) || "输入订阅 URL 以查看预览"}
-                </pre>
+                {previewPath && preview ? (
+                  <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap">{preview}</pre>
+                ) : (
+                  <Empty className="bg-muted/30">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon"><FileText /></EmptyMedia>
+                      <EmptyDescription>输入订阅 URL 以查看预览</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
           <TabsContent value="template">
             <Card>
-              <CardHeader><CardTitle className="text-base">模板内容</CardTitle></CardHeader>
+              <CardHeader><CardTitle>模板内容</CardTitle></CardHeader>
               <CardContent>
-                <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap">
-                  {templateContent || "选择模板以查看其内容"}
-                </pre>
+                {templateContent ? (
+                  <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs font-mono whitespace-pre-wrap">{templateContent}</pre>
+                ) : (
+                  <Empty className="bg-muted/30">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon"><FileCode2 /></EmptyMedia>
+                      <EmptyDescription>选择模板以查看其内容</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                )}
               </CardContent>
             </Card>
           </TabsContent>

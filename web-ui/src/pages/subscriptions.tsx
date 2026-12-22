@@ -5,15 +5,19 @@ import type { Subscription, Node } from "@/types";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSeparator, FieldSet } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Separator } from "@/components/ui/separator";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import {
@@ -32,13 +36,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ExpiryInfo } from "@/components/shared/expiry-info";
+import { TrafficBar } from "@/components/shared/traffic-bar";
+import { NODE_PROTOCOLS } from "@/lib/options";
 import {
   Plus,
   RefreshCw,
   Pencil,
   Trash2,
   AlertCircle,
-  Loader2,
   Server,
   Clock,
   ChevronDown,
@@ -61,15 +66,6 @@ const INTERVALS = [
   { label: "24 小时", value: "86400" },
 ];
 
-const PROTOCOLS = [
-  "vless",
-  "ss",
-  "ssr",
-  "wireguard",
-  "hysteria",
-  "hysteria2",
-  "tuic",
-];
 
 const PROTOCOL_COLORS: Record<string, string> = {
   vless: "bg-indigo-500/20 text-indigo-400",
@@ -135,13 +131,6 @@ function relativeTime(iso: string | null): string {
   return `${days} 天前`;
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${(bytes / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
-}
-
 function protocolPillClass(proto: string): string {
   return PROTOCOL_COLORS[proto.toLowerCase()] ?? "bg-muted text-muted-foreground";
 }
@@ -151,24 +140,7 @@ function protocolPillClass(proto: string): string {
 // ---------------------------------------------------------------------------
 
 function CardSkeleton() {
-  return (
-    <Card>
-      <CardContent className="space-y-4 pt-1">
-        <div className="flex items-start justify-between">
-          <div className="space-y-1.5">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-3.5 w-56" />
-          </div>
-          <Skeleton className="h-5 w-12 rounded-full" />
-        </div>
-        <div className="flex gap-4">
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="h-3.5 w-24" />
-        </div>
-        <Skeleton className="h-7 w-full" />
-      </CardContent>
-    </Card>
-  );
+  return <Skeleton className="h-56 rounded-xl" />;
 }
 
 function ProtocolPills({ nodes }: { nodes: Node[] }) {
@@ -184,48 +156,11 @@ function ProtocolPills({ nodes }: { nodes: Node[] }) {
   return (
     <div className="flex flex-wrap gap-1">
       {sorted.map(([proto, count]) => (
-        <span
-          key={proto}
-          className={cn(
-            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[0.65rem] font-medium",
-            protocolPillClass(proto),
-          )}
-        >
+        <Badge key={proto} variant="outline" className={cn("border-transparent", protocolPillClass(proto))}>
           {proto}
           <span className="opacity-70">{count}</span>
-        </span>
+        </Badge>
       ))}
-    </div>
-  );
-}
-
-function TrafficBar({ sub }: { sub: Subscription }) {
-  if (!sub.userinfo || sub.userinfo.total <= 0) return null;
-
-  const { upload, download, total } = sub.userinfo;
-  const used = upload + download;
-  const pct = Math.min((used / total) * 100, 100);
-  const high = pct > 80;
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
-          {formatBytes(used)} / {formatBytes(total)}
-        </span>
-        <span className={high ? "font-medium text-orange-400" : ""}>
-          {pct.toFixed(1)}%
-        </span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn(
-            "h-full rounded-full transition-all",
-            high ? "bg-orange-500" : "bg-emerald-500",
-          )}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
     </div>
   );
 }
@@ -247,34 +182,21 @@ function SubscriptionCard({
 }) {
   return (
     <Card>
-      <CardContent className="space-y-3 pt-1">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 flex-1">
-            <h3 className="truncate font-heading text-sm font-semibold">
-              {sub.name}
-            </h3>
-            <p className="truncate text-xs text-muted-foreground" title={sub.url}>
-              {sub.url}
-            </p>
-          </div>
-          <Badge
-            variant={sub.enabled ? "default" : "secondary"}
-            className="shrink-0 text-[0.65rem]"
-          >
-            {sub.enabled ? "启用" : "禁用"}
-          </Badge>
-        </div>
-
-        {/* Error */}
+      <CardHeader>
+        <CardTitle className="truncate">{sub.name}</CardTitle>
+        <CardDescription className="truncate" title={sub.url}>{sub.url}</CardDescription>
+        <CardAction>
+          <Badge variant={sub.enabled ? "default" : "secondary"}>{sub.enabled ? "启用" : "禁用"}</Badge>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
         {sub.last_fetch_error && (
-          <div className="flex items-start gap-1.5 rounded-md bg-red-500/10 px-2.5 py-1.5 text-xs text-red-400">
-            <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            <span className="line-clamp-2">{sub.last_fetch_error}</span>
-          </div>
+          <Alert variant="destructive">
+            <AlertCircle />
+            <AlertDescription className="line-clamp-2 break-all">{sub.last_fetch_error}</AlertDescription>
+          </Alert>
         )}
 
-        {/* Meta row */}
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1">
             <Server className="size-3" />
@@ -286,49 +208,23 @@ function SubscriptionCard({
           </span>
         </div>
 
-        {/* Traffic */}
         <TrafficBar sub={sub} />
-
-        {/* Expiry */}
         <ExpiryInfo sub={sub} />
-
-        {/* Protocol pills */}
         <ProtocolPills nodes={nodes} />
-
-        {/* Actions */}
-        <Separator />
-        <div className="flex items-center gap-1">
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={onEdit}
-          >
-            <Pencil className="size-3" />
-            编辑
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            onClick={onSync}
-            disabled={syncing}
-          >
-            {syncing ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3" />
-            )}
-            同步
-          </Button>
-          <Button
-            variant="destructive"
-            size="xs"
-            onClick={onDelete}
-          >
-            <Trash2 className="size-3" />
-            删除
-          </Button>
-        </div>
       </CardContent>
+      <CardFooter className="mt-auto">
+        <ButtonGroup>
+          <Button variant="outline" size="sm" onClick={onEdit}>
+            <Pencil data-icon="inline-start" /> 编辑
+          </Button>
+          <Button variant="outline" size="sm" onClick={onSync} disabled={syncing}>
+            {syncing ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />} 同步
+          </Button>
+          <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={onDelete}>
+            <Trash2 data-icon="inline-start" /> 删除
+          </Button>
+        </ButtonGroup>
+      </CardFooter>
     </Card>
   );
 }
@@ -486,35 +382,22 @@ export default function SubscriptionsPage() {
 
   // ---- Render ----
   return (
-    <div className="space-y-6 p-4 lg:p-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-            订阅源
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            管理代理订阅源
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => syncAllMutation.mutate()}
-            disabled={syncAllMutation.isPending}
-          >
-            <RefreshCw
-              className={cn("size-3.5", syncAllMutation.isPending && "animate-spin")}
-            />
-            全量同步
-          </Button>
-          <Button size="sm" onClick={openCreate}>
-            <Plus className="size-3.5" />
-            新建订阅
-          </Button>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="订阅源"
+        description="机场订阅链接，按间隔自动同步节点"
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => syncAllMutation.mutate()} disabled={syncAllMutation.isPending}>
+              {syncAllMutation.isPending ? <Spinner data-icon="inline-start" /> : <RefreshCw data-icon="inline-start" />}
+              全量同步
+            </Button>
+            <Button size="sm" onClick={openCreate}>
+              <Plus data-icon="inline-start" /> 新建订阅
+            </Button>
+          </>
+        }
+      />
 
       {/* List */}
       {isLoading ? (
@@ -524,25 +407,9 @@ export default function SubscriptionsPage() {
           ))}
         </div>
       ) : !subscriptions?.length ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-16">
-            <div className="flex size-12 items-center justify-center rounded-full bg-muted">
-              <Rss className="size-6 text-muted-foreground" />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-medium text-foreground">
-                暂无订阅
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                添加第一个订阅源开始使用。
-              </p>
-            </div>
-            <Button size="sm" onClick={openCreate} className="mt-1">
-              <Plus className="size-3.5" />
-              新建订阅
-            </Button>
-          </CardContent>
-        </Card>
+        <EmptyState icon={Rss} title="暂无订阅" description="添加第一个订阅源，节点会自动同步到节点页。">
+          <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建订阅</Button>
+        </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {subscriptions.map((sub) => (
@@ -559,216 +426,120 @@ export default function SubscriptionsPage() {
         </div>
       )}
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Create / Edit Dialog                                                */}
-      {/* ------------------------------------------------------------------ */}
+      {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>
-              {editId ? "编辑订阅" : "新建订阅"}
-            </DialogTitle>
-            <DialogDescription>
-              {editId
-                ? "修改订阅配置。"
-                : "添加新的代理订阅源。"}
-            </DialogDescription>
+            <DialogTitle>{editId ? "编辑订阅" : "新建订阅"}</DialogTitle>
+            <DialogDescription>{editId ? "修改订阅配置。" : "添加新的代理订阅源。"}</DialogDescription>
           </DialogHeader>
 
-          <div className="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
-            {/* Name */}
-            <div className="space-y-1.5">
-              <Label htmlFor="sub-name">
-                名称 <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="sub-name"
-                placeholder="我的订阅"
-                value={form.name}
-                onChange={(e) => updateField("name", e.target.value)}
-              />
-            </div>
+          <FieldGroup className="-mx-3 max-h-[60vh] overflow-x-hidden overflow-y-auto px-3 pb-1">
+            <Field>
+              <FieldLabel htmlFor="sub-name">名称</FieldLabel>
+              <Input id="sub-name" placeholder="我的订阅" value={form.name} onChange={(e) => updateField("name", e.target.value)} />
+            </Field>
 
-            {/* URL */}
-            <div className="space-y-1.5">
-              <Label htmlFor="sub-url">
-                URL <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="sub-url"
-                placeholder="https://example.com/sub?token=..."
-                value={form.url}
-                onChange={(e) => updateField("url", e.target.value)}
-              />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="sub-url">URL</FieldLabel>
+              <Input id="sub-url" placeholder="https://example.com/sub?token=..." value={form.url} onChange={(e) => updateField("url", e.target.value)} />
+            </Field>
 
-            {/* Auto Refresh + Interval */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="sub-auto-refresh">自动刷新</Label>
-                <Switch
-                  id="sub-auto-refresh"
-                  checked={form.auto_refresh}
-                  onCheckedChange={(v) => updateField("auto_refresh", v)}
-                />
-              </div>
-              {form.auto_refresh && (
-                <div className="space-y-1.5">
-                  <Label>刷新间隔</Label>
-                  <Select
-                    items={INTERVALS}
-                    value={String(form.refresh_interval)}
-                    onValueChange={(v) =>
-                      v && updateField("refresh_interval", Number(v))
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {INTERVALS.map((i) => (
-                        <SelectItem key={i.value} value={i.value}>
-                          {i.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-            </div>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="sub-auto-refresh">自动刷新</FieldLabel>
+                <FieldDescription>按间隔重新拉取订阅并更新节点。</FieldDescription>
+              </FieldContent>
+              <Switch id="sub-auto-refresh" checked={form.auto_refresh} onCheckedChange={(v) => updateField("auto_refresh", v)} />
+            </Field>
+            {form.auto_refresh && (
+              <Field>
+                <FieldLabel htmlFor="sub-interval">刷新间隔</FieldLabel>
+                <Select items={INTERVALS} value={String(form.refresh_interval)} onValueChange={(v) => v && updateField("refresh_interval", Number(v))}>
+                  <SelectTrigger id="sub-interval" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {INTERVALS.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
 
-            <Separator />
+            <FieldSeparator />
 
             {/* Filter Rules (collapsible) */}
             <Collapsible open={filtersOpen} onOpenChange={setFiltersOpen}>
-              <CollapsibleTrigger className="flex w-full items-center gap-2 text-sm font-medium text-foreground">
-                <Filter className="size-3.5 text-muted-foreground" />
+              <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="w-full justify-start px-0 hover:bg-transparent" />}>
+                <Filter data-icon="inline-start" className="text-muted-foreground" />
                 过滤规则
-                <ChevronDown
-                  className={cn(
-                    "ml-auto size-4 text-muted-foreground transition-transform",
-                    filtersOpen && "rotate-180",
-                  )}
-                />
+                <ChevronDown data-icon="inline-end" className={cn("ml-auto text-muted-foreground transition-transform", filtersOpen && "rotate-180")} />
               </CollapsibleTrigger>
 
               <CollapsibleContent>
-                <div className="mt-3 space-y-4 rounded-lg border bg-muted/30 p-3">
-                  {/* Exclude Keywords */}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sub-excl-kw">
-                      排除关键词
-                    </Label>
-                    <Textarea
-                      id="sub-excl-kw"
-                      placeholder="关键词1, 关键词2, ..."
-                      value={excludeKeywordsText}
-                      onChange={(e) => setExcludeKeywordsText(e.target.value)}
-                      rows={2}
-                    />
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      逗号分隔。名称包含这些关键词的节点将被排除。
-                    </p>
-                  </div>
+                <FieldGroup className="mt-3 rounded-lg border bg-muted/30 p-3">
+                  <Field>
+                    <FieldLabel htmlFor="sub-excl-kw">排除关键词</FieldLabel>
+                    <Textarea id="sub-excl-kw" placeholder="关键词1, 关键词2, ..." value={excludeKeywordsText} onChange={(e) => setExcludeKeywordsText(e.target.value)} rows={2} />
+                    <FieldDescription>逗号分隔。名称包含这些关键词的节点将被排除。</FieldDescription>
+                  </Field>
 
-                  {/* Exclude Regex */}
-                  <div className="space-y-1.5">
-                    <Label htmlFor="sub-excl-regex">排除正则</Label>
+                  <Field>
+                    <FieldLabel htmlFor="sub-excl-regex">排除正则</FieldLabel>
                     <Input
                       id="sub-excl-regex"
                       placeholder="例如：.*expired.*"
                       value={form.filter_rules.exclude_regex}
                       onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          filter_rules: {
-                            ...prev.filter_rules,
-                            exclude_regex: e.target.value,
-                          },
-                        }))
+                        setForm((prev) => ({ ...prev, filter_rules: { ...prev.filter_rules, exclude_regex: e.target.value } }))
                       }
                     />
-                  </div>
+                  </Field>
 
-                  {/* Include Protocols */}
-                  <div className="space-y-2">
-                    <Label>包含协议</Label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {PROTOCOLS.map((proto) => {
-                        const checked =
-                          form.filter_rules.include_protocols.includes(proto);
-                        return (
-                          <Label
-                            key={proto}
-                            className="rounded-md px-2 py-1.5 text-xs font-normal transition-colors hover:bg-muted"
-                          >
-                            <Checkbox
-                              checked={checked}
-                              onCheckedChange={() => toggleProtocol(proto)}
-                            />
-                            {proto}
-                          </Label>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[0.65rem] text-muted-foreground">
-                      全不选则包含所有协议。
-                    </p>
-                  </div>
-                </div>
+                  <FieldSet>
+                    <FieldLegend variant="label">包含协议</FieldLegend>
+                    <FieldDescription>全不选则包含所有协议。</FieldDescription>
+                    <FieldGroup data-slot="checkbox-group" className="grid grid-cols-3 gap-3">
+                      {NODE_PROTOCOLS.map((proto) => (
+                        <Field key={proto} orientation="horizontal">
+                          <Checkbox
+                            id={`sub-proto-${proto}`}
+                            checked={form.filter_rules.include_protocols.includes(proto)}
+                            onCheckedChange={() => toggleProtocol(proto)}
+                          />
+                          <FieldLabel htmlFor={`sub-proto-${proto}`} className="font-normal">{proto}</FieldLabel>
+                        </Field>
+                      ))}
+                    </FieldGroup>
+                  </FieldSet>
+                </FieldGroup>
               </CollapsibleContent>
             </Collapsible>
 
-            <Separator />
+            <FieldSeparator />
 
-            {/* Description */}
-            <div className="space-y-1.5">
-              <Label htmlFor="sub-desc">描述</Label>
-              <Textarea
-                id="sub-desc"
-                placeholder="可选备注…"
-                value={form.description}
-                onChange={(e) => updateField("description", e.target.value)}
-                rows={2}
-              />
-            </div>
+            <Field>
+              <FieldLabel htmlFor="sub-desc">描述</FieldLabel>
+              <Textarea id="sub-desc" placeholder="可选备注…" value={form.description} onChange={(e) => updateField("description", e.target.value)} rows={2} />
+            </Field>
 
-            {/* Disable Name Prefix */}
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label htmlFor="sub-prefix">禁用名称前缀</Label>
-                <p className="text-[0.65rem] text-muted-foreground">
-                  不在节点名称前添加订阅名称
-                </p>
-              </div>
-              <Switch
-                id="sub-prefix"
-                checked={form.disable_name_prefix}
-                onCheckedChange={(v) => updateField("disable_name_prefix", v)}
-              />
-            </div>
-          </div>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="sub-prefix">禁用名称前缀</FieldLabel>
+                <FieldDescription>不在节点名称前添加订阅名称。</FieldDescription>
+              </FieldContent>
+              <Switch id="sub-prefix" checked={form.disable_name_prefix} onCheckedChange={(v) => updateField("disable_name_prefix", v)} />
+            </Field>
+          </FieldGroup>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              取消
-            </Button>
-            <Button
-              onClick={handleSave}
-              disabled={saveMutation.isPending || !form.name || !form.url}
-            >
-              {saveMutation.isPending && (
-                <Loader2 className="size-3.5 animate-spin" />
-              )}
+            <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
+            <Button onClick={handleSave} disabled={saveMutation.isPending || !form.name || !form.url}>
+              {saveMutation.isPending && <Spinner data-icon="inline-start" />}
               {editId ? "保存修改" : "创建"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* ------------------------------------------------------------------ */}
-      {/* Delete Confirmation Dialog                                          */}
-      {/* ------------------------------------------------------------------ */}
       <ConfirmDeleteDialog
         open={deleteTarget !== null}
         title="删除订阅"
@@ -782,6 +553,6 @@ export default function SubscriptionsPage() {
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
       />
-    </div>
+    </Page>
   );
 }

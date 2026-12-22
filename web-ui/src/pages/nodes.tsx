@@ -7,17 +7,22 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { ButtonGroup, ButtonGroupText } from "@/components/ui/button-group";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
-import type { SelectOption } from "@/lib/options";
+import { NODE_PROTOCOLS, type SelectOption } from "@/lib/options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Plus, Trash2, Pencil, Upload, Copy, Loader2, Server, CheckSquare, XSquare } from "lucide-react";
+import { Plus, Trash2, Pencil, Upload, Copy, Search, Server, CheckSquare, XSquare } from "lucide-react";
 
 function timeAgo(d: string | null) {
   if (!d) return "从未";
@@ -32,7 +37,6 @@ function timeAgo(d: string | null) {
 
 const TAILSCALE_CONFIG_TEMPLATE = JSON.stringify({ "auth-key": "", "dns-server": "", "test-url": "" }, null, 2);
 
-const NODE_PROTOCOLS = ["vless", "ss", "anytls", "wireguard", "tailscale", "hysteria2", "tuic", "nyx", "tsubasa"];
 
 const ENABLED_FILTER_ITEMS: SelectOption[] = [
   { value: null, label: "全部状态" },
@@ -193,25 +197,27 @@ export default function NodesPage() {
     }
   }
 
+  const hasFilter = Boolean(filter.search || filter.protocol || filter.enabled || filter.source);
+
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">节点</h1>
-          <p className="text-sm text-muted-foreground">管理代理节点</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload data-icon="inline-start" /> 导入</Button>
-          <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="节点"
+        description="订阅源同步来的节点和手动添加的节点"
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload data-icon="inline-start" /> 导入</Button>
+            <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
+          </>
+        }
+      />
 
       {/* Stats bar */}
       {stats && (
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-2">
           <Badge variant="outline"><Server data-icon="inline-start" /> {stats.total} 个</Badge>
           <Badge variant="default">{stats.enabled} 已启用</Badge>
-          <Badge variant="secondary">{stats.disabled} 已禁用</Badge>
+          <Badge variant="secondary">{stats.total - stats.enabled} 已禁用</Badge>
           {Object.entries(stats.by_protocol || {}).slice(0, 6).map(([p, c]) => (
             <Badge key={p} variant="outline">{p}: {c}</Badge>
           ))}
@@ -220,7 +226,10 @@ export default function NodesPage() {
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3">
-        <Input placeholder="搜索…" className="w-48" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
+        <InputGroup className="w-56">
+          <InputGroupAddon><Search /></InputGroupAddon>
+          <InputGroupInput placeholder="搜索名称或服务器…" value={filter.search} onChange={(e) => setFilter((f) => ({ ...f, search: e.target.value }))} />
+        </InputGroup>
         <Select items={protocolSelectOptions} value={filter.protocol || null} onValueChange={(v) => setFilter((f) => ({ ...f, protocol: v ?? "" }))}>
           <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -243,25 +252,44 @@ export default function NodesPage() {
 
       {/* Batch actions */}
       {selected.size > 0 && (
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted-foreground">已选 {selected.size} 个</span>
-          <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "enable", ids: [...selected] })}>
+        <ButtonGroup>
+          <ButtonGroupText>已选 {selected.size} 个</ButtonGroupText>
+          <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "enable", ids: [...selected] })} disabled={batchMut.isPending}>
             <CheckSquare data-icon="inline-start" /> 启用
           </Button>
-          <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "disable", ids: [...selected] })}>
+          <Button size="sm" variant="outline" onClick={() => batchMut.mutate({ action: "disable", ids: [...selected] })} disabled={batchMut.isPending}>
             <XSquare data-icon="inline-start" /> 禁用
           </Button>
-        </div>
+          <Button size="sm" variant="outline" onClick={() => setSelected(new Set())}>取消选择</Button>
+        </ButtonGroup>
       )}
 
       {isLoading ? (
         <Skeleton className="h-64 rounded-xl" />
+      ) : !filtered.length ? (
+        hasFilter ? (
+          <EmptyState icon={Server} title="没有匹配的节点" description="换个筛选条件试试。" />
+        ) : (
+          <EmptyState icon={Server} title="暂无节点" description="添加订阅源后会自动同步节点，也可以粘贴分享链接导入。">
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}><Upload data-icon="inline-start" /> 导入</Button>
+              <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
+            </div>
+          </EmptyState>
+        )
       ) : (
-        <Card className="overflow-hidden">
-          <Table containerClassName="max-h-[calc(100vh-280px)] overflow-y-auto">
+        <Card className="overflow-hidden py-0">
+          <Table containerClassName="max-h-[calc(100svh-300px)] overflow-y-auto">
             <TableHeader className="sticky top-0 z-10 bg-card">
               <TableRow>
-                <TableHead className="w-10"><Checkbox checked={selected.size === filtered.length && filtered.length > 0} onCheckedChange={toggleAll} /></TableHead>
+                <TableHead className="w-10">
+                  <Checkbox
+                    aria-label="全选"
+                    checked={selected.size > 0 && selected.size === filtered.length}
+                    indeterminate={selected.size > 0 && selected.size < filtered.length}
+                    onCheckedChange={toggleAll}
+                  />
+                </TableHead>
                 <TableHead>名称</TableHead>
                 <TableHead>协议</TableHead>
                 <TableHead>服务器</TableHead>
@@ -272,13 +300,13 @@ export default function NodesPage() {
             </TableHeader>
             <TableBody>
               {filtered.map((node) => (
-                <TableRow key={node.id}>
-                  <TableCell><Checkbox checked={selected.has(node.id)} onCheckedChange={() => toggleSelect(node.id)} /></TableCell>
+                <TableRow key={node.id} data-state={selected.has(node.id) ? "selected" : undefined}>
+                  <TableCell><Checkbox aria-label={`选择 ${node.name}`} checked={selected.has(node.id)} onCheckedChange={() => toggleSelect(node.id)} /></TableCell>
                   <TableCell className="font-medium max-w-[200px] truncate">{node.name}</TableCell>
                   <TableCell><Badge variant="outline">{node.protocol}</Badge></TableCell>
-                  <TableCell className="text-muted-foreground text-sm">{node.server}:{node.port}</TableCell>
+                  <TableCell className="text-muted-foreground">{node.server}:{node.port}</TableCell>
                   <TableCell><Badge variant={node.enabled ? "default" : "secondary"}>{node.enabled ? "启用" : "禁用"}</Badge></TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{timeAgo(node.last_synced_at)}</TableCell>
+                  <TableCell className="text-muted-foreground">{timeAgo(node.last_synced_at)}</TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon-sm" aria-label="复制分享链接" onClick={() => copyShareUrl(node.id)}><Copy /></Button>
@@ -288,9 +316,6 @@ export default function NodesPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!filtered.length && (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground py-8">暂无节点</TableCell></TableRow>
-              )}
             </TableBody>
           </Table>
         </Card>
@@ -298,12 +323,15 @@ export default function NodesPage() {
 
       {/* Create/Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-x-hidden overflow-y-auto">
           <DialogHeader><DialogTitle>{editId ? "编辑节点" : "新建节点"}</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2"><Label>名称</Label><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></div>
-            <div className="space-y-2">
-              <Label>协议</Label>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="node-name">名称</FieldLabel>
+              <Input id="node-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="node-protocol">协议</FieldLabel>
               <Select
                 value={form.protocol}
                 onValueChange={(v) => v && setForm((f) => ({
@@ -312,38 +340,52 @@ export default function NodesPage() {
                   config: v === "tailscale" && f.config.trim() === "{}" ? TAILSCALE_CONFIG_TEMPLATE : f.config,
                 }))}
               >
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="node-protocol" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {NODE_PROTOCOLS.map((p) => (
                     <SelectItem key={p} value={p}>{p}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-            </div>
-            {form.protocol === "tailscale" ? (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 Sing-Box 中生成，Mihomo / Stash 会跳过。
-                配置项：auth-key（留空则交互式登录）、control-url、hostname、dns-server、test-url（仅 http://）、section-name（Surge 段名，默认节点名）、accept-routes（sing-box，默认 true）。
-              </p>
-            ) : (
+              {form.protocol === "tailscale" && (
+                <FieldDescription>
+                  Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 Sing-Box 中生成，Mihomo / Stash 会跳过。
+                  配置项：auth-key（留空则交互式登录）、control-url、hostname、dns-server、test-url（仅 http://）、section-name（Surge 段名，默认节点名）、accept-routes（sing-box，默认 true）。
+                </FieldDescription>
+              )}
+              {(form.protocol === "nyx" || form.protocol === "tsubasa") && (
+                <FieldDescription>只写进 YAML / TOML 目标；Mihomo、Stash、Surge、Sing-Box 生成时跳过。</FieldDescription>
+              )}
+            </Field>
+            {form.protocol !== "tailscale" && (
               <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2 space-y-2"><Label>服务器</Label><Input value={form.server} onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} /></div>
-                <div className="space-y-2"><Label>端口</Label><Input type="number" value={form.port} onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) }))} /></div>
+                <Field className="col-span-2">
+                  <FieldLabel htmlFor="node-server">服务器</FieldLabel>
+                  <Input id="node-server" value={form.server} onChange={(e) => setForm((f) => ({ ...f, server: e.target.value }))} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="node-port">端口</FieldLabel>
+                  <Input id="node-port" type="number" value={form.port} onChange={(e) => setForm((f) => ({ ...f, port: Number(e.target.value) }))} />
+                </Field>
               </div>
             )}
-            {(form.protocol === "nyx" || form.protocol === "tsubasa") && (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                只写进 YAML / TOML 目标；Mihomo、Stash、Surge、Sing-Box 生成时跳过。
-              </p>
-            )}
-            <div className="space-y-2"><Label>配置 (JSON)</Label><Textarea value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" /></div>
-            <div className="space-y-2"><Label>标签（逗号分隔）</Label><Input value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} /></div>
-            <div className="flex items-center justify-between"><Label>启用</Label><Switch checked={form.enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} /></div>
-          </div>
+            <Field>
+              <FieldLabel htmlFor="node-config">配置 (JSON)</FieldLabel>
+              <Textarea id="node-config" value={form.config} onChange={(e) => setForm((f) => ({ ...f, config: e.target.value }))} rows={6} className="font-mono text-xs" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="node-tags">标签</FieldLabel>
+              <Input id="node-tags" value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} placeholder="逗号分隔" />
+            </Field>
+            <Field orientation="horizontal">
+              <FieldLabel htmlFor="node-enabled">启用</FieldLabel>
+              <Switch id="node-enabled" checked={form.enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} />
+            </Field>
+          </FieldGroup>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={handleSave} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
+              {saveMut.isPending && <Spinner data-icon="inline-start" />}
               {editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
@@ -354,14 +396,22 @@ export default function NodesPage() {
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent>
           <DialogHeader><DialogTitle>导入节点</DialogTitle></DialogHeader>
-          <div className="space-y-2">
-            <Label>粘贴分享链接（每行一条）</Label>
-            <Textarea value={importText} onChange={(e) => setImportText(e.target.value)} rows={8} placeholder="ss://...\nvless://...\nanytls://...\nnyx://...\ntsubasa://..." className="font-mono text-xs" />
-          </div>
+          <Field>
+            <FieldLabel htmlFor="node-import">分享链接</FieldLabel>
+            <Textarea
+              id="node-import"
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={8}
+              placeholder={"ss://...\nvless://...\nanytls://...\nnyx://...\ntsubasa://..."}
+              className="font-mono text-xs"
+            />
+            <FieldDescription>每行一条，支持 ss、vless、anytls、hysteria2、tuic、nyx、tsubasa 等链接。</FieldDescription>
+          </Field>
           <DialogFooter>
             <Button variant="outline" onClick={() => setImportOpen(false)}>取消</Button>
             <Button onClick={() => importMut.mutate(importText)} disabled={importMut.isPending || !importText.trim()}>
-              {importMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />} 导入
+              {importMut.isPending && <Spinner data-icon="inline-start" />} 导入
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -374,6 +424,6 @@ export default function NodesPage() {
         onCancel={() => setDeleteId(null)}
         onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
       />
-    </div>
+    </Page>
   );
 }

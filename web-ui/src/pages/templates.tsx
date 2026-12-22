@@ -4,15 +4,19 @@ import { get, post, put, del } from "@/lib/api";
 import type { Template } from "@/types";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Spinner } from "@/components/ui/spinner";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Pencil, Trash2, Loader2, CheckCircle2, FileCode2, Globe, GlobeLock, ExternalLink } from "lucide-react";
+import { Plus, Pencil, Trash2, CheckCircle2, FileCode2, Globe, GlobeLock, ExternalLink } from "lucide-react";
 import CodeEditor from "@/components/shared/code-editor";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { TARGETS, targetLabel } from "@/lib/options";
@@ -30,7 +34,7 @@ export default function TemplatesPage() {
   const [form, setForm] = useState(emptyForm);
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [validating, setValidating] = useState(false);
-  const [validResult, setValidResult] = useState<string | null>(null);
+  const [validResult, setValidResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const { data: templates, isLoading } = useQuery({
     queryKey: ["templates"],
@@ -94,52 +98,51 @@ export default function TemplatesPage() {
     setValidResult(null);
     try {
       await post("/api/templates/validate", { content: form.content, target: form.target });
-      setValidResult("✅ 模板格式有效");
+      setValidResult({ ok: true, message: "模板格式有效" });
     } catch (e: unknown) {
-      setValidResult(`❌ ${e instanceof Error ? e.message : "校验失败"}`);
+      setValidResult({ ok: false, message: e instanceof Error ? e.message : "校验失败" });
     } finally {
       setValidating(false);
     }
   }
 
+  const exampleUrl = TARGETS.find((t) => t.value === form.target)?.example;
+
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">模板</h1>
-          <p className="text-sm text-muted-foreground">配置模板管理</p>
-        </div>
-        <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
-      </div>
+    <Page>
+      <PageHeader
+        title="配置模板"
+        description="生成配置时套用的模板，节点和规则在生成时填入"
+        actions={<Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>}
+      />
 
       {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-36 rounded-xl" />)}</div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[1, 2, 3].map((i) => <Skeleton key={i} className="h-48 rounded-xl" />)}</div>
       ) : !templates?.length ? (
-        <Card><CardContent className="py-12 text-center text-muted-foreground">暂无模板。</CardContent></Card>
+        <EmptyState icon={FileCode2} title="暂无模板" description="新建一个模板，或者从参考模板开始改。">
+          <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建模板</Button>
+        </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {templates.map((t) => (
             <Card key={t.id}>
-              <CardContent className="pt-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <FileCode2 className="size-4 text-muted-foreground shrink-0" />
-                      <span className="font-medium truncate">{t.name}</span>
-                    </div>
-                    {t.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.description}</p>}
-                  </div>
-                  <div className="flex gap-1.5 shrink-0">
-                    <Badge variant="outline">{targetLabel(t.target)}</Badge>
-                    {t.is_public && <Badge variant="secondary">公开</Badge>}
-                  </div>
-                </div>
-                <div className="bg-muted rounded-md p-2 max-h-20 overflow-hidden">
-                  <pre className="text-[10px] text-muted-foreground whitespace-pre-wrap break-all">{t.content.slice(0, 200)}{t.content.length > 200 ? "..." : ""}</pre>
-                </div>
-                <div className="flex gap-1.5 pt-1">
+              <CardHeader>
+                <CardTitle className="truncate">{t.name}</CardTitle>
+                {t.description && <CardDescription className="line-clamp-2">{t.description}</CardDescription>}
+                <CardAction className="flex gap-1.5">
+                  <Badge variant="outline">{targetLabel(t.target)}</Badge>
+                  {t.is_public && <Badge variant="secondary">公开</Badge>}
+                </CardAction>
+              </CardHeader>
+              <CardContent>
+                <pre className="max-h-20 overflow-hidden rounded-md bg-muted p-2 text-[10px] whitespace-pre-wrap break-all text-muted-foreground">
+                  {t.content.slice(0, 200)}{t.content.length > 200 ? "…" : ""}
+                </pre>
+              </CardContent>
+              <CardFooter className="mt-auto">
+                <ButtonGroup>
                   <Button
-                    variant="ghost" size="sm"
+                    variant="outline" size="sm"
                     className={t.is_public ? "text-emerald-500 hover:text-emerald-600" : undefined}
                     onClick={() => togglePublicMut.mutate(t)}
                     title={t.is_public ? "设为私有" : "设为公开"}
@@ -147,14 +150,14 @@ export default function TemplatesPage() {
                     {t.is_public ? <Globe data-icon="inline-start" /> : <GlobeLock data-icon="inline-start" />}
                     {t.is_public ? "公开" : "私有"}
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(t)}>
+                  <Button variant="outline" size="sm" onClick={() => openEdit(t)}>
                     <Pencil data-icon="inline-start" /> 编辑
                   </Button>
-                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(t.id)}>
+                  <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(t.id)}>
                     <Trash2 data-icon="inline-start" /> 删除
                   </Button>
-                </div>
-              </CardContent>
+                </ButtonGroup>
+              </CardFooter>
             </Card>
           ))}
         </div>
@@ -163,53 +166,63 @@ export default function TemplatesPage() {
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-4xl w-[90vw] max-h-[90vh] overflow-hidden flex flex-col">
           <DialogHeader><DialogTitle>{editId ? "编辑模板" : "新建模板"}</DialogTitle></DialogHeader>
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2"><Label>名称</Label><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></div>
-            <div className="space-y-2">
+          <FieldGroup className="-mx-3 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-1">
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="tpl-name">名称</FieldLabel>
+                <Input id="tpl-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+              </Field>
+              <Field>
+                <div className="flex items-center justify-between">
+                  <FieldLabel htmlFor="tpl-target">目标格式</FieldLabel>
+                  {exampleUrl && (
+                    <Button variant="link" size="xs" className="h-auto p-0 text-muted-foreground" render={<a href={exampleUrl} target="_blank" rel="noreferrer" />}>
+                      参考模板 <ExternalLink data-icon="inline-end" />
+                    </Button>
+                  )}
+                </div>
+                <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
+                  <SelectTrigger id="tpl-target" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <Field>
+              <FieldLabel htmlFor="tpl-desc">描述</FieldLabel>
+              <Input id="tpl-desc" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+            </Field>
+            <Field data-invalid={validResult && !validResult.ok ? true : undefined}>
               <div className="flex items-center justify-between">
-                <Label>目标格式</Label>
-                {(() => {
-                  const url = TARGETS.find((t) => t.value === form.target)?.example;
-                  return url ? (
-                    <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors">
-                      参考模板 <ExternalLink className="size-3" />
-                    </a>
-                  ) : null;
-                })()}
+                <FieldLabel>内容</FieldLabel>
+                <Button variant="outline" size="sm" onClick={handleValidate} disabled={validating || !form.content}>
+                  {validating ? <Spinner data-icon="inline-start" /> : <CheckCircle2 data-icon="inline-start" />} 校验
+                </Button>
               </div>
-              <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
-              </Select>
+              <CodeEditor
+                value={form.content}
+                onChange={(v) => setForm((f) => ({ ...f, content: v }))}
+                language={editorLang(form.target)}
+                placeholder="模板内容…"
+                className="h-96"
+              />
+              {validResult?.ok && <FieldDescription className="text-emerald-500">{validResult.message}</FieldDescription>}
+              {validResult && !validResult.ok && <FieldError>{validResult.message}</FieldError>}
+            </Field>
+            <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+              <Field>
+                <FieldLabel htmlFor="tpl-tags">标签</FieldLabel>
+                <Input id="tpl-tags" value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} placeholder="逗号分隔" />
+              </Field>
+              <Field orientation="horizontal" className="h-8">
+                <FieldLabel htmlFor="tpl-public">公开</FieldLabel>
+                <Switch id="tpl-public" checked={form.is_public} onCheckedChange={(v) => setForm((f) => ({ ...f, is_public: v }))} />
+              </Field>
             </div>
-          </div>
-          <div className="space-y-2"><Label>描述</Label><Input value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} /></div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>内容</Label>
-              <Button variant="outline" size="sm" onClick={handleValidate} disabled={validating || !form.content}>
-                {validating ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <CheckCircle2 data-icon="inline-start" />} 校验
-              </Button>
-            </div>
-            <CodeEditor
-              value={form.content}
-              onChange={(v) => setForm((f) => ({ ...f, content: v }))}
-              language={editorLang(form.target)}
-              placeholder="YAML / JSON 模板内容…"
-              className="h-96"
-            />
-            {validResult && <p className={`text-xs ${validResult.startsWith("✅") ? "text-emerald-500" : "text-destructive"}`}>{validResult}</p>}
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 flex-1"><Label className="shrink-0">标签</Label><Input value={form.tags} onChange={(e) => setForm((f) => ({ ...f, tags: e.target.value }))} placeholder="逗号分隔" /></div>
-            <div className="flex items-center gap-2"><Label>公开</Label><Switch checked={form.is_public} onCheckedChange={(v) => setForm((f) => ({ ...f, is_public: v }))} /></div>
-          </div>
-          </div>
+          </FieldGroup>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={handleSave} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}
+              {saveMut.isPending && <Spinner data-icon="inline-start" />}
               {editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
@@ -223,6 +236,6 @@ export default function TemplatesPage() {
         onCancel={() => setDeleteId(null)}
         onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
       />
-    </div>
+    </Page>
   );
 }

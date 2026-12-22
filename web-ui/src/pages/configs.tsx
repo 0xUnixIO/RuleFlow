@@ -4,19 +4,24 @@ import { get, post, put, del } from "@/lib/api";
 import type { ConfigPolicy, Subscription, Template, Node } from "@/types";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDeleteDialog } from "@/components/shared/confirm-delete-dialog";
 import { TARGETS, targetLabel } from "@/lib/options";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Pencil, Trash2, Copy, RefreshCw, Loader2, Shield, Link2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Copy, RefreshCw, ShieldCheck, Link2 } from "lucide-react";
 
 const emptyForm = { name: "", description: "", target: "mihomo", template_name: "", enabled: true, subscription_ids: [] as number[], node_ids: [] as number[] };
 
@@ -99,112 +104,123 @@ export default function ConfigsPage() {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">配置策略</h1>
-          <p className="text-sm text-muted-foreground">管理配置下发策略</p>
-        </div>
-        <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>
-      </div>
+    <Page>
+      <PageHeader
+        title="配置策略"
+        description="把订阅源、节点和模板组合成一条订阅链接"
+        actions={<Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建</Button>}
+      />
 
       {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2">{[1, 2].map((i) => <Skeleton key={i} className="h-40 rounded-xl" />)}</div>
+        <div className="grid gap-4 sm:grid-cols-2">{[1, 2].map((i) => <Skeleton key={i} className="h-48 rounded-xl" />)}</div>
       ) : !policies?.length ? (
-        <Card><CardContent className="py-12 text-center text-muted-foreground">暂无配置策略。</CardContent></Card>
+        <EmptyState icon={ShieldCheck} title="暂无配置策略" description="新建一条策略，选好目标格式、模板和订阅源，就能得到订阅链接。">
+          <Button size="sm" onClick={openCreate}><Plus data-icon="inline-start" /> 新建策略</Button>
+        </EmptyState>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {policies.map((p) => (
             <Card key={p.id}>
-              <CardContent className="pt-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <Shield className="size-4 text-muted-foreground shrink-0" />
-                      <span className="font-medium truncate">{p.name}</span>
-                    </div>
-                    {p.description && <p className="text-xs text-muted-foreground mt-1">{p.description}</p>}
-                  </div>
-                  <div className="flex gap-1.5 shrink-0">
-                    <Badge variant="outline">{targetLabel(p.target)}</Badge>
-                    <Badge variant={p.enabled ? "default" : "secondary"}>{p.enabled ? "启用" : "禁用"}</Badge>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  <span className="text-muted-foreground">模板：{p.template_name || "—"}</span>
-                  <span className="text-muted-foreground">• 订阅：{p.subscription_ids?.length || 0}</span>
-                  <span className="text-muted-foreground">• 节点：{p.node_ids?.length || 0}</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-xs bg-muted rounded-md px-2 py-1.5">
-                  <Link2 className="size-3 text-muted-foreground shrink-0" />
-                  <code className="truncate text-[10px]">/subscribe?token={p.token}</code>
-                  <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="复制订阅 URL" onClick={() => copySubscribeUrl(p.token)}><Copy /></Button>
-                </div>
-                <div className="flex gap-1.5 pt-1">
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(p)}><Pencil data-icon="inline-start" /> 编辑</Button>
-                  <Button variant="ghost" size="sm" onClick={() => clearCache(p.id)}><RefreshCw data-icon="inline-start" /> 清除 Cache</Button>
-                  <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(p.id)}><Trash2 data-icon="inline-start" /> 删除</Button>
-                </div>
+              <CardHeader>
+                <CardTitle className="truncate">{p.name}</CardTitle>
+                <CardDescription>
+                  模板 {p.template_name || "—"} · 订阅 {p.subscription_ids?.length || 0} · 节点 {p.node_ids?.length || 0}
+                </CardDescription>
+                <CardAction className="flex gap-1.5">
+                  <Badge variant="outline">{targetLabel(p.target)}</Badge>
+                  <Badge variant={p.enabled ? "default" : "secondary"}>{p.enabled ? "启用" : "禁用"}</Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3">
+                {p.description && <p className="text-sm text-muted-foreground">{p.description}</p>}
+                <InputGroup>
+                  <InputGroupAddon><Link2 /></InputGroupAddon>
+                  <InputGroupInput readOnly value={`/subscribe?token=${p.token}`} className="font-mono text-xs" aria-label="订阅路径" />
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton size="icon-xs" aria-label="复制订阅 URL" onClick={() => copySubscribeUrl(p.token)}><Copy /></InputGroupButton>
+                  </InputGroupAddon>
+                </InputGroup>
               </CardContent>
+              <CardFooter className="mt-auto">
+                <ButtonGroup>
+                  <Button variant="outline" size="sm" onClick={() => openEdit(p)}><Pencil data-icon="inline-start" /> 编辑</Button>
+                  <Button variant="outline" size="sm" onClick={() => clearCache(p.id)}><RefreshCw data-icon="inline-start" /> 清除缓存</Button>
+                  <Button variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteId(p.id)}><Trash2 data-icon="inline-start" /> 删除</Button>
+                </ButtonGroup>
+              </CardFooter>
             </Card>
           ))}
         </div>
       )}
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-x-hidden overflow-y-auto">
           <DialogHeader><DialogTitle>{editId ? "编辑策略" : "新建策略"}</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2"><Label>名称</Label><Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} /></div>
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="policy-name">名称</FieldLabel>
+              <Input id="policy-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>目标格式</Label>
+              <Field>
+                <FieldLabel htmlFor="policy-target">目标格式</FieldLabel>
                 <Select items={TARGETS} value={form.target} onValueChange={(v) => v && setForm((f) => ({ ...f, target: v }))}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="policy-target" className="w-full"><SelectValue /></SelectTrigger>
                   <SelectContent>{TARGETS.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>模板</Label>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="policy-template">模板</FieldLabel>
                 <Select items={templateItems} value={form.template_name || null} onValueChange={(v) => setForm((f) => ({ ...f, template_name: v ?? "" }))}>
-                  <SelectTrigger className="w-full"><SelectValue placeholder="选择…" /></SelectTrigger>
+                  <SelectTrigger id="policy-template" className="w-full"><SelectValue placeholder="选择…" /></SelectTrigger>
                   <SelectContent>{templateItems.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}</SelectContent>
                 </Select>
-              </div>
+              </Field>
             </div>
-            <div className="space-y-2"><Label>描述</Label><Textarea value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} rows={2} /></div>
-            <div className="flex items-center justify-between"><Label>启用</Label><Switch checked={form.enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} /></div>
+            <Field>
+              <FieldLabel htmlFor="policy-desc">描述</FieldLabel>
+              <Textarea id="policy-desc" value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} rows={2} />
+            </Field>
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="policy-enabled">启用</FieldLabel>
+                <FieldDescription>停用后订阅链接返回错误。</FieldDescription>
+              </FieldContent>
+              <Switch id="policy-enabled" checked={form.enabled} onCheckedChange={(v) => setForm((f) => ({ ...f, enabled: v }))} />
+            </Field>
             {subs && subs.length > 0 && (
-              <div className="space-y-2">
-                <Label>订阅源</Label>
-                <div className="max-h-32 overflow-y-auto space-y-1.5 border rounded-md p-2">
+              <FieldSet>
+                <FieldLegend variant="label">订阅源</FieldLegend>
+                <FieldGroup data-slot="checkbox-group" className="max-h-36 overflow-y-auto rounded-md border p-3">
                   {subs.map((s) => (
-                    <Label key={s.id} className="font-normal">
-                      <Checkbox checked={form.subscription_ids.includes(s.id)} onCheckedChange={() => toggleSubId(s.id)} />
-                      {s.name}
-                    </Label>
+                    <Field key={s.id} orientation="horizontal">
+                      <Checkbox id={`policy-sub-${s.id}`} checked={form.subscription_ids.includes(s.id)} onCheckedChange={() => toggleSubId(s.id)} />
+                      <FieldLabel htmlFor={`policy-sub-${s.id}`} className="font-normal">{s.name}</FieldLabel>
+                    </Field>
                   ))}
-                </div>
-              </div>
+                </FieldGroup>
+              </FieldSet>
             )}
             {manualNodes.length > 0 && (
-              <div className="space-y-2">
-                <Label>手动节点</Label>
-                <div className="max-h-32 overflow-y-auto space-y-1.5 border rounded-md p-2">
+              <FieldSet>
+                <FieldLegend variant="label">手动节点</FieldLegend>
+                <FieldGroup data-slot="checkbox-group" className="max-h-36 overflow-y-auto rounded-md border p-3">
                   {manualNodes.map((n) => (
-                    <Label key={n.id} className="font-normal">
-                      <Checkbox checked={form.node_ids.includes(n.id)} onCheckedChange={() => toggleNodeId(n.id)} />
-                      {n.name} <Badge variant="outline" className="text-[10px]">{n.protocol}</Badge>
-                    </Label>
+                    <Field key={n.id} orientation="horizontal">
+                      <Checkbox id={`policy-node-${n.id}`} checked={form.node_ids.includes(n.id)} onCheckedChange={() => toggleNodeId(n.id)} />
+                      <FieldLabel htmlFor={`policy-node-${n.id}`} className="font-normal">
+                        {n.name} <Badge variant="outline">{n.protocol}</Badge>
+                      </FieldLabel>
+                    </Field>
                   ))}
-                </div>
-              </div>
+                </FieldGroup>
+              </FieldSet>
             )}
-          </div>
+          </FieldGroup>
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>取消</Button>
             <Button onClick={() => saveMut.mutate(form)} disabled={saveMut.isPending}>
-              {saveMut.isPending && <Loader2 className="animate-spin" data-icon="inline-start" />}{editId ? "保存" : "创建"}
+              {saveMut.isPending && <Spinner data-icon="inline-start" />}{editId ? "保存" : "创建"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -217,6 +233,6 @@ export default function ConfigsPage() {
         onCancel={() => setDeleteId(null)}
         onConfirm={() => deleteId && deleteMut.mutate(deleteId)}
       />
-    </div>
+    </Page>
   );
 }

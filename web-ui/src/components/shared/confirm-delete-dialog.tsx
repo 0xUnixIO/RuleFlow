@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,7 +39,7 @@ export function ConfirmDeleteDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>取消</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm} disabled={pending}>
-            {pending && <Loader2 className="animate-spin" data-icon="inline-start" />}
+            {pending && <Spinner data-icon="inline-start" />}
             删除
           </AlertDialogAction>
         </AlertDialogFooter>

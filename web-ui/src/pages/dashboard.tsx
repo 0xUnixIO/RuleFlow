@@ -5,11 +5,17 @@ import { get } from "@/lib/api";
 import type { Subscription, NodeStats, ConfigPolicy, Template } from "@/types";
 import {
   Card,
+  CardAction,
   CardContent,
+  CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
-  CardDescription,
 } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Page, PageHeader } from "@/components/layout/page-header";
+import { EmptyState } from "@/components/shared/empty-state";
+import { TrafficBar } from "@/components/shared/traffic-bar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,13 +23,11 @@ import { ExpiryInfo } from "@/components/shared/expiry-info";
 import {
   Rss,
   Server,
-  Shield,
+  ShieldCheck,
   FileCode2,
   ArrowRight,
-  Activity,
   AlertCircle,
   Clock,
-  Wifi,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -41,13 +45,6 @@ function relativeTime(iso: string | null): string {
   if (hours < 24) return `${hours} 小时前`;
   const days = Math.floor(hours / 24);
   return `${days} 天前`;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${(bytes / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${units[i]}`;
 }
 
 function subscriptionHealth(
@@ -83,45 +80,6 @@ function protocolColor(proto: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Skeleton loaders
-// ---------------------------------------------------------------------------
-
-function StatsCardSkeleton() {
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="size-8 rounded-lg" />
-        </div>
-      </CardHeader>
-      <CardContent>
-        <Skeleton className="h-7 w-16" />
-        <Skeleton className="mt-1.5 h-3.5 w-32" />
-      </CardContent>
-    </Card>
-  );
-}
-
-function SubscriptionCardSkeleton() {
-  return (
-    <Card>
-      <CardContent className="space-y-3 pt-1">
-        <div className="flex items-center justify-between">
-          <Skeleton className="h-5 w-32" />
-          <Skeleton className="h-5 w-16 rounded-full" />
-        </div>
-        <Skeleton className="h-3.5 w-full" />
-        <div className="flex gap-3">
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="h-3.5 w-20" />
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
 
@@ -137,23 +95,17 @@ function StatsCard({
   subtitle: string;
 }) {
   return (
-    <Card>
+    <Card className="@container/card">
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <CardDescription className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            {title}
-          </CardDescription>
-          <div className="flex size-8 items-center justify-center rounded-lg bg-muted">
-            <Icon className="size-4 text-muted-foreground" />
+        <CardDescription>{title}</CardDescription>
+        <CardTitle className="font-heading text-2xl font-semibold tabular-nums @[250px]/card:text-3xl">{value}</CardTitle>
+        <CardAction>
+          <div className="flex size-8 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <Icon className="size-4" />
           </div>
-        </div>
+        </CardAction>
       </CardHeader>
-      <CardContent>
-        <div className="font-heading text-2xl font-bold tracking-tight">
-          {value}
-        </div>
-        <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
-      </CardContent>
+      <CardFooter className="text-sm text-muted-foreground">{subtitle}</CardFooter>
     </Card>
   );
 }
@@ -171,12 +123,12 @@ function ProtocolBar({
   );
 
   if (sorted.length === 0) {
-    return <p className="text-xs text-muted-foreground">暂无协议数据</p>;
+    return <p className="text-sm text-muted-foreground">暂无协议数据</p>;
   }
 
   return (
-    <div className="space-y-2.5">
-      {/* Segmented bar */}
+    <div className="flex flex-col gap-3">
+      {/* 分段条：各协议占比 */}
       <div className="flex h-2.5 overflow-hidden rounded-full bg-muted">
         {sorted.map(([proto, count]) => (
           <div
@@ -186,46 +138,14 @@ function ProtocolBar({
           />
         ))}
       </div>
-      {/* Legend pills */}
       <div className="flex flex-wrap gap-1.5">
         {sorted.map(([proto, count]) => (
-          <span
-            key={proto}
-            className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-          >
+          <Badge key={proto} variant="secondary">
             <span className={`inline-block size-2 rounded-full ${protocolColor(proto)}`} />
             {proto}
             <span className="font-medium text-foreground">{count}</span>
-          </span>
+          </Badge>
         ))}
-      </div>
-    </div>
-  );
-}
-
-function TrafficBar({ sub }: { sub: Subscription }) {
-  if (!sub.userinfo || sub.userinfo.total <= 0) return null;
-
-  const { upload, download, total } = sub.userinfo;
-  const used = upload + download;
-  const pct = Math.min((used / total) * 100, 100);
-  const high = pct > 80;
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
-          {formatBytes(used)} / {formatBytes(total)}
-        </span>
-        <span className={high ? "font-medium text-orange-400" : ""}>
-          {pct.toFixed(1)}%
-        </span>
-      </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div
-          className={`h-full rounded-full transition-all ${high ? "bg-orange-500" : "bg-emerald-500"}`}
-          style={{ width: `${pct}%` }}
-        />
       </div>
     </div>
   );
@@ -236,48 +156,34 @@ function SubscriptionHealthCard({ sub }: { sub: Subscription }) {
 
   return (
     <Card>
-      <CardContent className="space-y-3 pt-1">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="min-w-0 truncate font-heading text-sm font-semibold">
-            {sub.name}
-          </h3>
-          <Badge
-            variant={sub.enabled ? "default" : "secondary"}
-            className="shrink-0 text-[0.65rem]"
-          >
-            {sub.enabled ? "启用" : "禁用"}
-          </Badge>
-        </div>
-
-        {/* Status row */}
-        <div className="flex items-center gap-4 text-xs">
+      <CardHeader>
+        <CardTitle className="truncate">{sub.name}</CardTitle>
+        <CardDescription className="flex items-center gap-4">
           <span className={`flex items-center gap-1.5 ${health.color}`}>
             <span className={`inline-block size-1.5 rounded-full ${health.dotClass}`} />
             {health.label}
           </span>
-          <span className="flex items-center gap-1 text-muted-foreground">
+          <span className="flex items-center gap-1">
             <Server className="size-3" />
             {sub.node_count} 个节点
           </span>
-          <span className="flex items-center gap-1 text-muted-foreground">
+          <span className="flex items-center gap-1">
             <Clock className="size-3" />
             {relativeTime(sub.last_fetched_at)}
           </span>
-        </div>
-
-        {/* Error */}
+        </CardDescription>
+        <CardAction>
+          <Badge variant={sub.enabled ? "default" : "secondary"}>{sub.enabled ? "启用" : "禁用"}</Badge>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
         {sub.last_fetch_error && (
-          <div className="flex items-start gap-1.5 rounded-md bg-red-500/10 px-2.5 py-1.5 text-xs text-red-400">
-            <AlertCircle className="mt-0.5 size-3 shrink-0" />
-            <span className="line-clamp-2">{sub.last_fetch_error}</span>
-          </div>
+          <Alert variant="destructive">
+            <AlertCircle />
+            <AlertDescription className="line-clamp-2 break-all">{sub.last_fetch_error}</AlertDescription>
+          </Alert>
         )}
-
-        {/* Traffic */}
         <TrafficBar sub={sub} />
-
-        {/* Expiry */}
         <ExpiryInfo sub={sub} />
       </CardContent>
     </Card>
@@ -319,22 +225,14 @@ export default function DashboardPage() {
   const enabledPolicies = configPolicies?.filter((p) => p.enabled).length ?? 0;
 
   return (
-    <div className="space-y-6 p-4 lg:p-6">
-      {/* Page header */}
-      <div>
-        <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-          概览
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          RuleFlow 实例状态总览
-        </p>
-      </div>
+    <Page>
+      <PageHeader title="概览" description="订阅、节点和策略的运行状态" />
 
       {/* Stats cards */}
       {statsLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <StatsCardSkeleton key={i} />
+            <Skeleton key={i} className="h-32 rounded-xl" />
           ))}
         </div>
       ) : (
@@ -349,11 +247,11 @@ export default function DashboardPage() {
             title="节点"
             icon={Server}
             value={`${nodeStats?.enabled ?? 0} / ${nodeStats?.total ?? 0}`}
-            subtitle={`${nodeStats?.disabled ?? 0} 个已禁用`}
+            subtitle={`${(nodeStats?.total ?? 0) - (nodeStats?.enabled ?? 0)} 个已禁用`}
           />
           <StatsCard
             title="配置策略"
-            icon={Shield}
+            icon={ShieldCheck}
             value={`${enabledPolicies} / ${configPolicies?.length ?? 0}`}
             subtitle={`${enabledPolicies} 个已启用`}
           />
@@ -369,40 +267,25 @@ export default function DashboardPage() {
       {/* Protocol distribution */}
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-sm">
-            <Activity className="size-4 text-muted-foreground" />
-            协议分布
-          </CardTitle>
+          <CardTitle>协议分布</CardTitle>
+          <CardDescription>所有节点按协议统计</CardDescription>
         </CardHeader>
         <CardContent>
           {nodesLoading ? (
-            <div className="space-y-2.5">
-              <Skeleton className="h-2.5 w-full rounded-full" />
-              <div className="flex gap-2">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <Skeleton key={i} className="h-5 w-16 rounded-md" />
-                ))}
-              </div>
-            </div>
+            <Skeleton className="h-12 w-full rounded-md" />
           ) : (
-            <ProtocolBar
-              byProtocol={nodeStats?.by_protocol ?? {}}
-              total={nodeStats?.total ?? 0}
-            />
+            <ProtocolBar byProtocol={nodeStats?.by_protocol ?? {}} total={nodeStats?.total ?? 0} />
           )}
         </CardContent>
       </Card>
 
       {/* Subscription health */}
-      <div>
-        <div className="mb-3 flex items-center gap-2">
-          <Wifi className="size-4 text-muted-foreground" />
-          <h2 className="font-heading text-sm font-semibold">订阅状态</h2>
-        </div>
+      <section className="flex flex-col gap-3">
+        <h2 className="font-heading text-base font-semibold">订阅状态</h2>
         {subsLoading ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {Array.from({ length: 3 }).map((_, i) => (
-              <SubscriptionCardSkeleton key={i} />
+              <Skeleton key={i} className="h-36 rounded-xl" />
             ))}
           </div>
         ) : subscriptions && subscriptions.length > 0 ? (
@@ -412,34 +295,27 @@ export default function DashboardPage() {
             ))}
           </div>
         ) : (
-          <Card>
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              暂无订阅源，添加一个开始使用。
-            </CardContent>
-          </Card>
+          <EmptyState icon={Rss} title="暂无订阅源" description="添加一个订阅源开始使用。">
+            <Button size="sm" render={<Link to="/subscriptions" />}>去添加 <ArrowRight data-icon="inline-end" /></Button>
+          </EmptyState>
         )}
-      </div>
+      </section>
 
       {/* Quick links */}
-      <div>
-        <h2 className="mb-3 font-heading text-sm font-semibold text-muted-foreground">
-          快捷入口
-        </h2>
-        <div className="flex flex-wrap gap-3">
+      <section className="flex flex-col gap-3">
+        <h2 className="font-heading text-base font-semibold">快捷入口</h2>
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" render={<Link to="/converter" />}>
-            订阅转换
-            <ArrowRight className="size-3.5" />
+            订阅转换 <ArrowRight data-icon="inline-end" />
           </Button>
           <Button variant="outline" size="sm" render={<Link to="/subscriptions" />}>
-            管理订阅
-            <ArrowRight className="size-3.5" />
+            管理订阅 <ArrowRight data-icon="inline-end" />
           </Button>
           <Button variant="outline" size="sm" render={<Link to="/nodes" />}>
-            查看节点
-            <ArrowRight className="size-3.5" />
+            查看节点 <ArrowRight data-icon="inline-end" />
           </Button>
         </div>
-      </div>
-    </div>
+      </section>
+    </Page>
   );
 }
