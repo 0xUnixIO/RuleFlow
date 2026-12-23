@@ -508,3 +508,31 @@ exclude-filter = "AT&T"
 		t.Fatalf("默认模板分组成员与节点名不一致:\n%s", def)
 	}
 }
+
+// look 与 sni 从链接一路带到 yaml、toml 输出和导出的链接；缺一项就不输出。
+func TestTsubasaLook(t *testing.T) {
+	const link = "tsubasa://key@203.0.113.7:20726?look=quic&sni=www.example.com#T"
+	node, err := parseTsubasaNode(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxy Proxy
+	addTsubasaFields(&proxy, node.Options)
+	if proxy.Look != "quic" || proxy.SNI != "www.example.com" {
+		t.Fatalf("look/sni 没带上: %+v", proxy)
+	}
+	proxy.Type, proxy.Name, proxy.Server, proxy.Port = ProtocolTsubasa, "T", "203.0.113.7", 20726
+	var out strings.Builder
+	if !writeTOMLNode(&out, &proxy) || !strings.Contains(out.String(), "look = \"quic\"\nsni = \"www.example.com\"\n") {
+		t.Fatalf("TOML 输出缺少 look/sni:\n%s", out.String())
+	}
+	back, err := serializeTsubasa("T", "203.0.113.7", 20726, node.Options)
+	if err != nil || back != link {
+		t.Fatalf("导出的链接不一致: %q %v", back, err)
+	}
+	var half Proxy
+	addTsubasaFields(&half, map[string]interface{}{"password": "k", "look": "quic"})
+	if half.Look != "" || half.SNI != "" {
+		t.Fatalf("缺 sni 时不应输出: %+v", half)
+	}
+}

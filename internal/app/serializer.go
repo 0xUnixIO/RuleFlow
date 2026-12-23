@@ -141,6 +141,11 @@ func serializeTsubasa(name, server string, port int, config map[string]interface
 			}
 		}
 	}
+	for _, key := range []string{"look", "sni"} {
+		if value := configStr(config, key); value != "" {
+			q.Set(key, value)
+		}
+	}
 	raw := fmt.Sprintf("tsubasa://%s@%s:%d", url.PathEscape(password), server, port)
 	if encoded := q.Encode(); encoded != "" {
 		raw += "?" + encoded

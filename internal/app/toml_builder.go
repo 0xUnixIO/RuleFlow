@@ -400,6 +400,9 @@ func writeTOMLNode(buf *strings.Builder, p *Proxy) bool {
 		if p.Paths > 1 {
 			fmt.Fprintf(&out, "paths = %d\n", p.Paths)
 		}
+		if p.Look != "" && p.SNI != "" {
+			fmt.Fprintf(&out, "look = %s\nsni = %s\n", strconv.Quote(p.Look), strconv.Quote(p.SNI))
+		}
 	case ProtocolNyx:
 		out.WriteString("type = \"nyx\"\n")
 		fmt.Fprintf(&out, "psk = %s\n", strconv.Quote(p.Password))

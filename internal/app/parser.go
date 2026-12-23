@@ -131,6 +131,7 @@ func parseNyxNode(nodeURL string) (*ProxyNode, error) {
 
 // parseTsubasaNode 解析 Tsubasa 节点：tsubasa://key@server:port?fec=1&pq=1&obfs=0#name
 // Tsubasa 是 UDP 隧道，没有默认端口；fec / harq / pq / obfs 只记录链接里写明的项。
+// look=quic&sni=域名 表示流量看起来像用 QUIC 访问该网站。
 func parseTsubasaNode(nodeURL string) (*ProxyNode, error) {
 	nodeURL = strings.TrimSpace(nodeURL)
 	if !strings.HasPrefix(nodeURL, "tsubasa://") {
@@ -175,6 +176,11 @@ func parseTsubasaNode(nodeURL string) (*ProxyNode, error) {
 	for _, key := range []string{"fec", "harq", "pq", "obfs"} {
 		if strings.TrimSpace(query.Get(key)) != "" {
 			opts[key] = queryBool(query, key)
+		}
+	}
+	for _, key := range []string{"look", "sni"} {
+		if value := strings.TrimSpace(query.Get(key)); value != "" {
+			opts[key] = value
 		}
 	}
 

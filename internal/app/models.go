@@ -66,6 +66,8 @@ type Proxy struct {
 	Obfs *bool `yaml:"obfs,omitempty"`
 	// Paths：Tsubasa 多路径数，只在来源写明时输出
 	Paths int `yaml:"paths,omitempty"`
+	// Look：Tsubasa 的流量外观（quic），与 SNI 一起写明时才输出
+	Look string `yaml:"look,omitempty"`
 }
 
 type WSOpts struct {
