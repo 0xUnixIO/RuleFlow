@@ -346,7 +346,7 @@ export default function NodesPage() {
               </Select>
               {form.protocol === "tailscale" && (
                 <FieldDescription>
-                  Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge 和 Sing-Box 中生成，Mihomo / Stash 会跳过。
+                  Tailscale 节点不用填服务器和端口，会自动取 control-url（默认官方控制服务器）。只在 Surge、Sing-Box 和 TOML 中生成，Mihomo / Stash 会跳过。
                   配置项：auth-key（留空则交互式登录）、control-url、hostname、dns-server、test-url（仅 http://）、section-name（Surge 段名，默认节点名）、accept-routes（sing-box，默认 true）。
                 </FieldDescription>
               )}

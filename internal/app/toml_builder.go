@@ -2,6 +2,9 @@ package app
 
 import (
 	"fmt"
+	"net"
+	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +76,19 @@ func BuildTOMLFromTemplateContent(nodes []*ProxyNode, templateContent string) (s
 	known := make(map[string]struct{}, len(nodeNames))
 	for _, n := range nodeNames {
 		known[n] = struct{}{}
+	}
+	// Tailscale 通往自己的网络，不是上网的出口：只能在模板里按名字引用，不进 __NODES__ 和 filter。
+	// 模板里手写的同名节点让位给「节点」页里的，那里才有 auth-key。
+	for i, node := range nodes {
+		if node.Protocol != ProtocolTailscale {
+			continue
+		}
+		name := ensureNodeName(node, i)
+		writeTOMLTailscaleNode(&nodesOut, node, name)
+		known[name] = struct{}{}
+		templateNodes = slices.DeleteFunc(templateNodes, func(n map[string]interface{}) bool {
+			return n["name"] == name
+		})
 	}
 	for _, n := range templateNodes {
 		if name, _ := n["name"].(string); name != "" {
@@ -425,6 +441,27 @@ func writeTOMLNode(buf *strings.Builder, p *Proxy) bool {
 	out.WriteString("\n")
 	buf.WriteString(out.String())
 	return true
+}
+
+// writeTOMLTailscaleNode 写出 Tailscale 节点。没有 auth-key 时，客户端会要求在浏览器里批准设备。
+func writeTOMLTailscaleNode(out *strings.Builder, node *ProxyNode, name string) {
+	cfg := extractTailscaleConfig(node)
+	fmt.Fprintf(out, "[[nodes]]\nname = %s\ntype = \"tailscale\"\n", strconv.Quote(name))
+	if cfg.AuthKey != "" {
+		fmt.Fprintf(out, "auth_key = %s\n", strconv.Quote(cfg.AuthKey))
+	}
+	if cfg.ControlURL != "" {
+		fmt.Fprintf(out, "control_url = %s\n", strconv.Quote(cfg.ControlURL))
+	}
+	// 客户端连这台机器来测延迟。
+	if u, err := url.Parse(cfg.TestURL); err == nil && u.Hostname() != "" {
+		port := u.Port()
+		if port == "" {
+			port = "80"
+		}
+		fmt.Fprintf(out, "test = %s\n", strconv.Quote(net.JoinHostPort(u.Hostname(), port)))
+	}
+	out.WriteString("\n")
 }
 
 func writeTOMLTLS(out *strings.Builder, p *Proxy) {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -259,5 +260,46 @@ func TestValidateTailscaleOptions(t *testing.T) {
 	}
 	if err := ValidateTailscaleOptions(map[string]interface{}{"test-url": "https://x"}); err == nil {
 		t.Fatalf("https test-url 应报错")
+	}
+}
+
+func TestBuildTOMLTailscaleNode(t *testing.T) {
+	const template = `version = 1
+rules = ["IP-CIDR,192.168.100.0/24,🏠 Home", "MATCH,Proxy"]
+
+[[nodes]]
+name = "🏠 tailscale-home"
+type = "tailscale"
+server = "controlplane.tailscale.com"
+port = 443
+
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["__NODES__", "DIRECT"]
+
+[[groups]]
+name = "🏠 Home"
+kind = "select"
+proxies = ["🏠 tailscale-home", "DIRECT"]
+`
+	home := tailscaleHomeNode()
+	home.Options["control-url"] = "https://hs.example.com"
+	out, err := BuildTOMLFromTemplateContent([]*ProxyNode{home, universalTestNodes()[0]}, template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "[[nodes]]\nname = \"🏠 tailscale-home\"\ntype = \"tailscale\"\nauth_key = \"tskey-auth-example\"\n" +
+		"control_url = \"https://hs.example.com\"\ntest = \"192.168.100.1:80\"\n"
+	if !strings.Contains(out, want) {
+		t.Fatalf("期望节点带上 auth-key，实际配置为:\n%s", out)
+	}
+	if strings.Count(out, "tailscale-home") != 3 { // 节点一次，Home 组的 proxies 和 selected
+		t.Fatalf("模板里的同名节点应让位，且不应进入 __NODES__，实际配置为:\n%s", out)
+	}
+	if path := os.Getenv("TS_OUT"); path != "" {
+		if err := os.WriteFile(path, []byte(out), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
