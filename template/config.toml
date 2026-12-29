@@ -6,7 +6,7 @@ mode = "rule"
 rules = [
   "RULE-SET,lan,DIRECT",
   "RULE-SET,domestic,DIRECT",
-  "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT",
+  { network = "udp", port = 443, policy = "REJECT" },
   "RULE-SET,china_ip,DIRECT",
   "MATCH,🚀 节点选择",
 ]

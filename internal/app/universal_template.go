@@ -205,11 +205,11 @@ func parseUniversalTemplate(content string) (*universalTemplate, error) {
 			return nil, fmt.Errorf("rules 必须是数组")
 		}
 		for i, item := range list {
-			entry, err := parseUniversalRuleEntry(item, i)
+			entries, err := parseUniversalRuleEntry(item, i)
 			if err != nil {
 				return nil, err
 			}
-			t.rules = append(t.rules, entry)
+			t.rules = append(t.rules, entries...)
 		}
 	}
 	return t, nil
@@ -343,39 +343,202 @@ func parseUniversalGroup(raw map[string]interface{}, index int) (*universalGroup
 	return g, nil
 }
 
-func parseUniversalRuleEntry(item interface{}, index int) (universalRuleEntry, error) {
-	switch value := item.(type) {
-	case string:
-		return universalRuleEntry{text: strings.TrimSpace(value)}, nil
-	case map[string]interface{}:
-		entry := universalRuleEntry{}
-		for key, v := range value {
-			var err error
-			switch key {
-			case "rule":
-				s, ok := v.(string)
-				if !ok {
-					return entry, fmt.Errorf("第 %d 条规则的 rule 必须是字符串", index+1)
-				}
-				entry.text = strings.TrimSpace(s)
-			case "only":
-				entry.only, err = universalTargetList(v, fmt.Sprintf("第 %d 条规则的 only", index+1))
-			case "except":
-				entry.except, err = universalTargetList(v, fmt.Sprintf("第 %d 条规则的 except", index+1))
-			default:
-				return entry, fmt.Errorf("第 %d 条规则里不认识的字段 %s（可用：rule、only、except）", index+1, key)
-			}
-			if err != nil {
-				return entry, err
-			}
-		}
-		if entry.text == "" {
-			return entry, fmt.Errorf("第 %d 条规则缺少 rule", index+1)
-		}
-		return entry, nil
-	default:
-		return universalRuleEntry{}, fmt.Errorf("第 %d 条规则必须是字符串或 { rule = ... }", index+1)
+// universalRuleFields 是表写法里可用的条件字段，按这个顺序写进规则。其他类型用 rule 写成一行。
+var universalRuleFields = []struct{ field, kind string }{
+	{"network", "NETWORK"},
+	{"domain", "DOMAIN"},
+	{"domain_suffix", "DOMAIN-SUFFIX"},
+	{"domain_keyword", "DOMAIN-KEYWORD"},
+	{"domain_wildcard", "DOMAIN-WILDCARD"},
+	{"rule_set", "RULE-SET"},
+	{"ip_cidr", "IP-CIDR"},
+	{"port", "DST-PORT"},
+}
+
+// maxRuleExpansion 限制一条表写法展开出的规则数，再多应该用规则集。
+const maxRuleExpansion = 64
+
+// parseUniversalRuleEntry 读取 rules 的一项：一行规则、{ rule = "..." }，或 { 条件 = 值, policy = "..." }。
+// 后一种要满足全部条件；一个条件写成数组时命中其中任意一个即可，展开成多条规则。
+func parseUniversalRuleEntry(item interface{}, index int) ([]universalRuleEntry, error) {
+	fail := func(format string, args ...interface{}) ([]universalRuleEntry, error) {
+		return nil, fmt.Errorf("第 %d 条规则"+format, append([]interface{}{index + 1}, args...)...)
 	}
+	if text, ok := item.(string); ok {
+		return []universalRuleEntry{{text: strings.TrimSpace(text)}}, nil
+	}
+	table, ok := item.(map[string]interface{})
+	if !ok {
+		return fail("必须是字符串或表")
+	}
+
+	known := map[string]bool{"rule": true, "policy": true, "no_resolve": true, "only": true, "except": true}
+	names := make([]string, 0, len(universalRuleFields))
+	for _, f := range universalRuleFields {
+		known[f.field] = true
+		names = append(names, f.field)
+	}
+	unknown := ""
+	for key := range table {
+		if !known[key] && (unknown == "" || key < unknown) {
+			unknown = key
+		}
+	}
+	if unknown != "" {
+		return fail("里不认识的字段 %s（可用：rule、only、except，或 policy、no_resolve 加条件 %s）", unknown, strings.Join(names, "、"))
+	}
+
+	var only, except []string
+	var err error
+	if v, ok := table["only"]; ok {
+		if only, err = universalTargetList(v, fmt.Sprintf("第 %d 条规则的 only", index+1)); err != nil {
+			return nil, err
+		}
+	}
+	if v, ok := table["except"]; ok {
+		if except, err = universalTargetList(v, fmt.Sprintf("第 %d 条规则的 except", index+1)); err != nil {
+			return nil, err
+		}
+	}
+
+	var lines []string
+	if raw, ok := table["rule"]; ok {
+		text, isString := raw.(string)
+		if !isString {
+			return fail("的 rule 必须是字符串")
+		}
+		for key := range table {
+			if key != "rule" && key != "only" && key != "except" {
+				return fail("写了 rule，就不能再写 %s", key)
+			}
+		}
+		if text = strings.TrimSpace(text); text == "" {
+			return fail("缺少 rule")
+		}
+		lines = []string{text}
+	} else if lines, err = universalRuleLines(table); err != nil {
+		return fail("%w", err)
+	}
+
+	entries := make([]universalRuleEntry, 0, len(lines))
+	for _, line := range lines {
+		entries = append(entries, universalRuleEntry{text: line, only: only, except: except})
+	}
+	return entries, nil
+}
+
+// universalRuleLines 把表写法换成一行规则，条件不止一个时用 AND。
+func universalRuleLines(table map[string]interface{}) ([]string, error) {
+	policy, _ := table["policy"].(string)
+	if policy = strings.TrimSpace(policy); policy == "" {
+		return nil, fmt.Errorf("缺少 policy")
+	}
+	if strings.ContainsAny(policy, ",()") {
+		return nil, fmt.Errorf("的 policy 不能包含逗号或括号，这种名字请用 rule 写成一行")
+	}
+	noResolve := false
+	if raw, ok := table["no_resolve"]; ok {
+		if noResolve, ok = raw.(bool); !ok {
+			return nil, fmt.Errorf("的 no_resolve 必须是 true 或 false")
+		}
+	}
+
+	// 每个元素是一组要同时满足的条件
+	combos := [][]string{nil}
+	conditions, resolvable := 0, false
+	for _, f := range universalRuleFields {
+		raw, ok := table[f.field]
+		if !ok {
+			continue
+		}
+		values, err := universalRuleValues(f.field, raw)
+		if err != nil {
+			return nil, err
+		}
+		conditions++
+		suffix := ""
+		if f.kind == "IP-CIDR" || f.kind == "RULE-SET" {
+			resolvable = true
+			if noResolve {
+				suffix = ",no-resolve"
+			}
+		}
+		if len(combos)*len(values) > maxRuleExpansion {
+			return nil, fmt.Errorf("展开后超过 %d 条，请改用规则集", maxRuleExpansion)
+		}
+		next := make([][]string, 0, len(combos)*len(values))
+		for _, value := range values {
+			kind := f.kind
+			if kind == "IP-CIDR" && strings.Contains(value, ":") {
+				kind = "IP-CIDR6"
+			}
+			for _, combo := range combos {
+				next = append(next, append(append([]string{}, combo...), kind+","+value+suffix))
+			}
+		}
+		combos = next
+	}
+	if conditions == 0 {
+		return nil, fmt.Errorf("没有条件；兜底规则写成 \"MATCH,%s\"", policy)
+	}
+	if noResolve && !resolvable {
+		return nil, fmt.Errorf("的 no_resolve 只能和 ip_cidr、rule_set 一起用")
+	}
+
+	lines := make([]string, 0, len(combos))
+	for _, combo := range combos {
+		if len(combo) > 1 {
+			lines = append(lines, "AND,(("+strings.Join(combo, "),(")+")),"+policy)
+			continue
+		}
+		condition, _, hasOption := strings.Cut(combo[0], ",no-resolve")
+		line := condition + "," + policy
+		if hasOption {
+			line += ",no-resolve"
+		}
+		lines = append(lines, line)
+	}
+	return lines, nil
+}
+
+// universalRuleValues 读取一个条件的值：单个或数组。多个端口合成一个条件，不展开。
+func universalRuleValues(field string, raw interface{}) ([]string, error) {
+	list, ok := raw.([]interface{})
+	if !ok {
+		list = []interface{}{raw}
+	}
+	values := make([]string, 0, len(list))
+	for _, item := range list {
+		var value string
+		switch v := item.(type) {
+		case string:
+			value = strings.TrimSpace(v)
+		case int64:
+			if field == "port" {
+				value = strconv.FormatInt(v, 10)
+			}
+		}
+		if value == "" || strings.ContainsAny(value, ",()") {
+			return nil, fmt.Errorf("的 %s 写得不对：%v", field, item)
+		}
+		if field == "network" {
+			if value = strings.ToUpper(value); value != "TCP" && value != "UDP" {
+				return nil, fmt.Errorf("的 network 只能是 tcp 或 udp")
+			}
+		}
+		values = append(values, value)
+	}
+	if len(values) == 0 {
+		return nil, fmt.Errorf("的 %s 是空的", field)
+	}
+	if field == "port" {
+		ports := strings.Join(values, "/")
+		if _, err := parsePortList(ports); err != nil {
+			return nil, fmt.Errorf("的%w", err)
+		}
+		return []string{ports}, nil
+	}
+	return values, nil
 }
 
 // ---------- 规则集来源 ----------
@@ -913,7 +1076,14 @@ func (tr *universalTranslator) ruleCondition(r universalRule) string {
 	if isLogicalRuleKind(r.kind) {
 		parts := make([]string, 0, len(r.sub))
 		for _, sub := range r.sub {
-			parts = append(parts, "("+tr.ruleCondition(sub)+")")
+			condition := tr.ruleCondition(sub)
+			// 条件里的 no-resolve 只写给确定认识它的格式
+			if tr.family == TargetTOML || tr.family == TargetMihomo {
+				for _, o := range tr.ruleOptions(sub.options) {
+					condition += "," + o
+				}
+			}
+			parts = append(parts, "("+condition+")")
 		}
 		return r.kind + ",(" + strings.Join(parts, ",") + ")"
 	}

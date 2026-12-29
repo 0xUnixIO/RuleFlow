@@ -143,7 +143,24 @@ hidden = true
 
 ### 规则写法
 
-规则统一写成 `类型,内容,策略[,选项]`，生成时换成各格式的写法：
+简单的规则写成一行 `类型,内容,策略[,选项]`；要同时满足几个条件时写成表：
+
+```toml
+rules = [
+  "RULE-SET,domestic,DIRECT",
+  { network = "udp", port = 443, policy = "REJECT" },
+  { domain_suffix = ["github.com", "gitlab.com"], port = [22, "8000-8100"], policy = "🚀 Proxy" },
+  { rule_set = "home", policy = "DIRECT", no_resolve = true, only = ["toml"] },
+  "MATCH,🚀 Proxy",
+]
+```
+
+- 条件有 `network`（`tcp` / `udp`）、`domain`、`domain_suffix`、`domain_keyword`、`domain_wildcard`、`rule_set`、`ip_cidr`、`port`，写在同一条里的都要满足；
+- 一个条件写成数组时，命中其中任意一个即可。除端口外会展开成多条规则，最多 64 条，再多请用规则集；
+- `no_resolve = true` 只和 `ip_cidr`、`rule_set` 一起用；`only`、`except` 照常可用；
+- 其他类型和 `OR`、`NOT` 仍写成一行，如 `{ rule = "GEOIP,CN,DIRECT", only = ["surge"] }`。
+
+生成时换成各格式的写法：
 
 - `MATCH` / `FINAL`、`DEST-PORT` / `DST-PORT`、`PROTOCOL,TCP|UDP` / `NETWORK` 互通；
 - `REJECT-DROP`、`REJECT-NO-DROP` 在各格式写成它支持的拒绝方式（sing-box 是 `reject` 动作）；

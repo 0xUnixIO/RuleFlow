@@ -802,8 +802,78 @@ proxies = ["__NODES__"]
 				t.Errorf("%s 缺少 %s\n%s", target, w, native)
 			}
 		}
-		if dir := os.Getenv("PORTS_OUT"); dir != "" {
-			_ = os.WriteFile(dir+"/"+target, []byte(native), 0o600)
+	}
+}
+
+func TestUniversalTemplateTableRules(t *testing.T) {
+	build := func(rules string) string {
+		return "rules = [\n" + rules + "\n]\n" + `
+[[rule_sets]]
+name = "home"
+url = "https://ruleset.skk.moe/List/ip/china_ip.conf"
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["__NODES__"]
+`
+	}
+	content := build(`
+  { network = "udp", port = 443, policy = "REJECT" },
+  { domain_suffix = ["a.test", "b.test"], port = [22, "8000-8100"], policy = "Proxy" },
+  { rule_set = "home", policy = "DIRECT", no_resolve = true },
+  { ip_cidr = ["1.1.1.0/24", "2001:db8::/32"], network = "tcp", policy = "Proxy", no_resolve = true },
+  { domain = "c.test", policy = "DIRECT", only = ["toml"] },
+  { policy = "DIRECT", domain = "d.test", except = ["toml"] },
+  { rule = "DOMAIN,e.test,DIRECT" },
+  "MATCH,Proxy",`)
+	common := []string{
+		"AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+		"AND,((DOMAIN-SUFFIX,a.test),(DST-PORT,22/8000-8100)),Proxy",
+		"AND,((DOMAIN-SUFFIX,b.test),(DST-PORT,22/8000-8100)),Proxy",
+		"RULE-SET,home,DIRECT,no-resolve",
+		"AND,((NETWORK,TCP),(IP-CIDR,1.1.1.0/24,no-resolve)),Proxy",
+		"AND,((NETWORK,TCP),(IP-CIDR6,2001:db8::/32,no-resolve)),Proxy",
+		"DOMAIN,e.test,DIRECT",
+		"MATCH,Proxy",
+	}
+	for target, own := range map[string][2]string{TargetTOML: {"DOMAIN,c.test,DIRECT", "d.test"}, TargetMihomo: {"DOMAIN,d.test,DIRECT", "c.test"}} {
+		native, warnings, err := TranslateUniversalTemplate(content, target)
+		if err != nil || len(warnings) != 0 {
+			t.Fatalf("%s: %v %q", target, err, warnings)
+		}
+		last := -1
+		for _, want := range common {
+			at := strings.Index(native, want)
+			if at <= last {
+				t.Errorf("%s 缺少 %s，或顺序不对\n%s", target, want, native)
+			}
+			last = at
+		}
+		if !strings.Contains(native, own[0]) || strings.Contains(native, own[1]) {
+			t.Errorf("%s 的 only / except 不对\n%s", target, native)
+		}
+	}
+	for _, target := range []string{"surge", "stash", "sing-box"} {
+		if _, warnings, err := TranslateUniversalTemplate(content, target); err != nil || len(warnings) != 0 {
+			t.Errorf("%s: %v %q", target, err, warnings)
+		}
+	}
+
+	for rule, want := range map[string]string{
+		`{ prot = 443, policy = "DIRECT" }`:                          "不认识的字段 prot",
+		`{ port = 443 }`:                                             "缺少 policy",
+		`{ policy = "Proxy" }`:                                       "MATCH,Proxy",
+		`{ port = "x", policy = "DIRECT" }`:                          "端口 x 无效",
+		`{ port = [], policy = "DIRECT" }`:                           "port 是空的",
+		`{ network = "quic", policy = "DIRECT" }`:                    "tcp 或 udp",
+		`{ domain = "a,b", policy = "DIRECT" }`:                      "domain 写得不对",
+		`{ domain = "a", policy = "DIRECT", no_resolve = true }`:     "no_resolve 只能",
+		`{ rule = "DOMAIN,a,DIRECT", policy = "DIRECT" }`:            "不能再写 policy",
+		`{ domain = "a", policy = "DIRECT", only = ["clash-typo"] }`: "clash-typo",
+	} {
+		_, _, err := TranslateUniversalTemplate(build("  "+rule+","), TargetTOML)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "第 1 条规则") {
+			t.Errorf("%s 应报错 %q，得到 %v", rule, want, err)
 		}
 	}
 }
