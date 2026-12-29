@@ -77,14 +77,16 @@ func BuildTOMLFromTemplateContent(nodes []*ProxyNode, templateContent string) (s
 	for _, n := range nodeNames {
 		known[n] = struct{}{}
 	}
-	// Tailscale 通往自己的网络，不是上网的出口：只能在模板里按名字引用，不进 __NODES__ 和 filter。
+	// Tailscale 通往自己的网络，不是上网的出口：只进用 filter 点名要它的分组，不混进没写 filter 的 __NODES__。
 	// 模板里手写的同名节点让位给「节点」页里的，那里才有 auth-key。
+	var tailscaleNames []string
 	for i, node := range nodes {
 		if node.Protocol != ProtocolTailscale {
 			continue
 		}
 		name := ensureNodeName(node, i)
 		writeTOMLTailscaleNode(&nodesOut, node, name)
+		tailscaleNames = append(tailscaleNames, name)
 		known[name] = struct{}{}
 		templateNodes = slices.DeleteFunc(templateNodes, func(n map[string]interface{}) bool {
 			return n["name"] == name
@@ -108,7 +110,7 @@ func BuildTOMLFromTemplateContent(nodes []*ProxyNode, templateContent string) (s
 
 	var groupsOut strings.Builder
 	for _, g := range groups {
-		if err := writeTemplateGroup(&groupsOut, g, nodeNames, known); err != nil {
+		if err := writeTemplateGroup(&groupsOut, g, nodeNames, tailscaleNames, known); err != nil {
 			return "", err
 		}
 	}
@@ -196,7 +198,7 @@ func groupNodeMatcher(g map[string]interface{}, key string) (func(string) bool, 
 
 // writeTemplateGroup 写出一个模板分组：展开成员，确定 selected，去掉服务端专用的 filter / exclude-filter，
 // 其余字段原样保留。
-func writeTemplateGroup(buf *strings.Builder, g map[string]interface{}, nodeNames []string, known map[string]struct{}) error {
+func writeTemplateGroup(buf *strings.Builder, g map[string]interface{}, nodeNames, tailscaleNames []string, known map[string]struct{}) error {
 	name, _ := g["name"].(string)
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("TOML 模板中有分组缺少 name")
@@ -212,6 +214,9 @@ func writeTemplateGroup(buf *strings.Builder, g map[string]interface{}, nodeName
 	include, err := groupNodeMatcher(g, "filter")
 	if err != nil {
 		return fmt.Errorf("分组 %s: %w", name, err)
+	}
+	if include != nil {
+		nodeNames = slices.Concat(nodeNames, tailscaleNames)
 	}
 	exclude, err := groupNodeMatcher(g, "exclude-filter")
 	if err != nil {

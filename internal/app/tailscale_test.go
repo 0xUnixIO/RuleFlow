@@ -303,3 +303,44 @@ proxies = ["🏠 tailscale-home", "DIRECT"]
 		}
 	}
 }
+
+func TestBuildTOMLTailscaleGroupFollowsChosenNodes(t *testing.T) {
+	const template = `version = 1
+rules = ["IP-CIDR,192.168.100.0/24,🏠 Home", "MATCH,Proxy"]
+
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["__NODES__"]
+exclude-filter = "测试"
+
+[[groups]]
+name = "🏠 Home"
+kind = "select"
+proxies = ["__NODES__", "DIRECT"]
+filter = "tailscale"
+`
+	cc := tailscaleHomeNode()
+	cc.Name = "🏠 tailscale-home-cc"
+	plain := universalTestNodes()[0]
+	build := func(nodes ...*ProxyNode) string {
+		t.Helper()
+		out, err := BuildTOMLFromTemplateContent(nodes, template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	chosen := build(plain, cc)
+	if !strings.Contains(chosen, "proxies = [\"🏠 tailscale-home-cc\", \"DIRECT\"]\nselected = \"🏠 tailscale-home-cc\"") {
+		t.Fatalf("Home 组应放进选中的 Tailscale 节点，实际配置为:\n%s", chosen)
+	}
+	if strings.Count(chosen, "tailscale-home-cc") != 3 { // 节点一次，Home 组两次
+		t.Fatalf("Tailscale 节点不应混进没写 filter 的分组，实际配置为:\n%s", chosen)
+	}
+	none := build(plain)
+	if strings.Contains(none, "tailscale") || !strings.Contains(none, "proxies = [\"DIRECT\"]\nselected = \"DIRECT\"") {
+		t.Fatalf("没选 Tailscale 节点时 Home 组应只剩 DIRECT，实际配置为:\n%s", none)
+	}
+}
