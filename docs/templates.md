@@ -124,7 +124,7 @@ url = "/rulesets/need_direct?target=surge"                 # 也可写 source = 
 rules = [
   "RULE-SET,home,🏠 Home",
   { rule = "RULE-SET,home,DIRECT", only = ["toml"] },
-  { rule = "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP", except = ["toml"] },
+  { rule = "GEOIP,CN,DIRECT", except = ["toml", "sing-box"] },
   "MATCH,🚀 Proxy",
 ]
 
@@ -148,6 +148,8 @@ hidden = true
 - `REJECT-DROP`、`REJECT-NO-DROP` 在各格式写成它支持的拒绝方式（sing-box 是 `reject` 动作）；
 - `no-resolve`、`extended-matching` 这类选项只保留该格式认识的；
 - sing-box 写成路由规则，相邻且条件同类、去向相同的合并成一条，`MATCH` 写成 `route.final`。
+
+TOML（Xenon）支持 `DOMAIN` 系列、`IP-CIDR`、`RULE-SET`、`DST-PORT`（`443`、`8000-8100`、`22/80`）、`NETWORK`（`TCP` / `UDP`）和 `AND`；后三种要 2026-12-29 之后的 Xenon，旧版会跳过它们。
 
 某个格式不支持的规则（例如 TOML、sing-box 没有 `GEOIP`）会去掉。模板页的“校验”会逐个格式生成一遍，列出生成失败的格式和去掉的内容。完整示例见 [`template/config.toml`](../template/config.toml)。
 

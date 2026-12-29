@@ -627,7 +627,7 @@ var universalRuleSupport = map[string]map[string]bool{
 		"IP-CIDR", "IP-CIDR6", "IP-ASN", "SRC-IP-CIDR", "DST-PORT", "SRC-PORT", "IN-PORT", "PROCESS-PATH",
 		"PROCESS-NAME", "NETWORK", "SCRIPT", "RULE-SET", "AND", "OR", "NOT", "MATCH"),
 	TargetTOML: ruleKindSet("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "IP-CIDR", "IP-CIDR6",
-		"RULE-SET", "MATCH"),
+		"DST-PORT", "NETWORK", "RULE-SET", "AND", "MATCH"),
 	targetSingBox: ruleKindSet("DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "DOMAIN-WILDCARD", "DOMAIN-REGEX",
 		"IP-CIDR", "IP-CIDR6", "SRC-IP-CIDR", "DST-PORT", "SRC-PORT", "PROCESS-NAME", "PROCESS-PATH", "NETWORK",
 		"PROTOCOL", "RULE-SET", "AND", "OR", "NOT", "MATCH"),
@@ -777,12 +777,31 @@ func (tr *universalTranslator) unsupportedReason(r universalRule) string {
 			return "sing-box 不支持 PROTOCOL," + r.payload
 		}
 	}
+	if tr.family == TargetTOML && r.kind == "DST-PORT" && !isTOMLPortList(r.payload) {
+		return "TOML 的端口要写成 443、8000-8100 或 22/80，不能写 " + r.payload
+	}
 	for _, sub := range r.sub {
 		if reason := tr.unsupportedReason(sub); reason != "" {
 			return reason
 		}
 	}
 	return ""
+}
+
+// isTOMLPortList 判断端口写法 Xenon 是否认识：单个端口、范围，或用 / 连接的多个。
+func isTOMLPortList(payload string) bool {
+	for _, item := range strings.Split(payload, "/") {
+		from, to, ranged := strings.Cut(item, "-")
+		if !ranged {
+			to = from
+		}
+		a, errA := strconv.ParseUint(strings.TrimSpace(from), 10, 16)
+		b, errB := strconv.ParseUint(strings.TrimSpace(to), 10, 16)
+		if errA != nil || errB != nil || a > b {
+			return false
+		}
+	}
+	return true
 }
 
 func (tr *universalTranslator) missingRuleSet(r universalRule, declared map[string]bool) string {

@@ -6,7 +6,7 @@ mode = "rule"
 rules = [
   "RULE-SET,lan,DIRECT",
   "RULE-SET,domestic,DIRECT",
-  { rule = "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT", except = ["toml"] },
+  "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT",
   "RULE-SET,china_ip,DIRECT",
   "MATCH,🚀 节点选择",
 ]

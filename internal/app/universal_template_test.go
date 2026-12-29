@@ -712,3 +712,48 @@ proxies = ["__NODES__"]
 		t.Errorf("只有 IP 段的规则集不应用来选 DNS: %s", rules)
 	}
 }
+
+func TestUniversalTemplateTOMLPortAndNetworkRules(t *testing.T) {
+	content := `
+rules = [
+  "AND,((PROTOCOL,UDP),(DEST-PORT,443)),REJECT-NO-DROP",
+  "AND,((RULE-SET,git),(AND,((NETWORK,tcp),(DST-PORT,22/8000-8100)))),Proxy",
+  "DEST-PORT,22,DIRECT",
+  "NETWORK,UDP,Proxy",
+  "DEST-PORT,>=1000,DIRECT",
+  "AND,((PROTOCOL,QUIC),(DEST-PORT,443)),REJECT",
+  "AND,((NETWORK,UDP),(SRC-PORT,53)),REJECT",
+  "OR,((NETWORK,UDP),(DST-PORT,53)),REJECT",
+  "MATCH,Proxy",
+]
+[[rule_sets]]
+name = "git"
+url = "https://example.com/git.list"
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["__NODES__"]
+`
+	native, warnings, err := TranslateUniversalTemplate(content, TargetTOML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 写不进 TOML 的四条整条去掉，不留下条件更宽的规则
+	if len(warnings) != 4 {
+		t.Fatalf("提示应有 4 条: %q", warnings)
+	}
+	out, err := BuildTOMLFromTemplateContent(universalTestNodes(), native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `rules = [
+  "AND,((NETWORK,UDP),(DST-PORT,443)),REJECT",
+  "AND,((RULE-SET,git),(AND,((NETWORK,TCP),(DST-PORT,22/8000-8100)))),Proxy",
+  "DST-PORT,22,DIRECT",
+  "NETWORK,UDP,Proxy",
+  "MATCH,Proxy",
+]`
+	if !strings.Contains(out, want) {
+		t.Fatalf("规则不对:\n%s", out)
+	}
+}
