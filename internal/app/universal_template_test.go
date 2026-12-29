@@ -720,7 +720,8 @@ rules = [
   "AND,((RULE-SET,git),(AND,((NETWORK,tcp),(DST-PORT,22/8000-8100)))),Proxy",
   "DEST-PORT,22,DIRECT",
   "NETWORK,UDP,Proxy",
-  "DEST-PORT,>=1000,DIRECT",
+  "RULE-SET,git,DIRECT,no-resolve",
+  "DEST-PORT,x,DIRECT",
   "AND,((PROTOCOL,QUIC),(DEST-PORT,443)),REJECT",
   "AND,((NETWORK,UDP),(SRC-PORT,53)),REJECT",
   "OR,((NETWORK,UDP),(DST-PORT,53)),REJECT",
@@ -751,9 +752,58 @@ proxies = ["__NODES__"]
   "AND,((RULE-SET,git),(AND,((NETWORK,TCP),(DST-PORT,22/8000-8100)))),Proxy",
   "DST-PORT,22,DIRECT",
   "NETWORK,UDP,Proxy",
+  "RULE-SET,git,DIRECT,no-resolve",
   "MATCH,Proxy",
 ]`
 	if !strings.Contains(out, want) {
 		t.Fatalf("规则不对:\n%s", out)
+	}
+}
+
+func TestUniversalTemplatePortLists(t *testing.T) {
+	content := `
+rules = [
+  "DEST-PORT,22/8000-8100,DIRECT",
+  "AND,((NETWORK,UDP),(DST-PORT,53/>=60000)),REJECT",
+  "DST-PORT,1-2-3,DIRECT",
+  "DST-PORT,70000,DIRECT",
+  "MATCH,Proxy",
+]
+[[groups]]
+name = "Proxy"
+kind = "select"
+proxies = ["__NODES__"]
+`
+	wants := map[string][]string{
+		TargetTOML:   {"DST-PORT,22/8000-8100,DIRECT", "AND,((NETWORK,UDP),(DST-PORT,53/60000-65535)),REJECT"},
+		TargetMihomo: {"DST-PORT,22/8000-8100,DIRECT", "AND,((NETWORK,UDP),(DST-PORT,53/60000-65535)),REJECT"},
+		"stash":      {"OR,((DST-PORT,22),(DST-PORT,8000-8100)),DIRECT", "AND,((NETWORK,UDP),(OR,((DST-PORT,53),(DST-PORT,60000-65535)))),REJECT"},
+		"surge":      {"OR,((DEST-PORT,22),(DEST-PORT,8000-8100)),DIRECT", "AND,((PROTOCOL,UDP),(OR,((DEST-PORT,53),(DEST-PORT,60000-65535)))),REJECT"},
+		"sing-box":   {`"port":[22]`, `"port_range":["8000:8100"]`, `"port":[53]`, `"port_range":["60000:65535"]`},
+	}
+	for target, want := range wants {
+		native, warnings, err := TranslateUniversalTemplate(content, target)
+		if err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		if len(warnings) != 2 {
+			t.Errorf("%s 应提示两条无效端口: %q", target, warnings)
+		}
+		if target == "sing-box" {
+			var v interface{}
+			if err := json.Unmarshal([]byte(native), &v); err != nil {
+				t.Fatal(err)
+			}
+			compact, _ := json.Marshal(v)
+			native = string(compact)
+		}
+		for _, w := range want {
+			if !strings.Contains(native, w) {
+				t.Errorf("%s 缺少 %s\n%s", target, w, native)
+			}
+		}
+		if dir := os.Getenv("PORTS_OUT"); dir != "" {
+			_ = os.WriteFile(dir+"/"+target, []byte(native), 0o600)
+		}
 	}
 }

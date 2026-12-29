@@ -122,9 +122,8 @@ url = "/rulesets/need_direct?target=surge"                 # 也可写 source = 
 
 ```toml
 rules = [
-  "RULE-SET,home,🏠 Home",
   { rule = "RULE-SET,home,DIRECT", only = ["toml"] },
-  { rule = "GEOIP,CN,DIRECT", except = ["toml", "sing-box"] },
+  { rule = "RULE-SET,home,🏠 Home", except = ["toml"] },
   "MATCH,🚀 Proxy",
 ]
 
@@ -140,16 +139,19 @@ hidden = true
 
 分组被某个格式排除时，指向它的规则随之去掉。
 
+`only` / `except` 用来让某个格式有意走不同的规则。格式不支持的规则会自动去掉，不用写 `except`，否则以后支持了也不会生效。
+
 ### 规则写法
 
 规则统一写成 `类型,内容,策略[,选项]`，生成时换成各格式的写法：
 
 - `MATCH` / `FINAL`、`DEST-PORT` / `DST-PORT`、`PROTOCOL,TCP|UDP` / `NETWORK` 互通；
 - `REJECT-DROP`、`REJECT-NO-DROP` 在各格式写成它支持的拒绝方式（sing-box 是 `reject` 动作）；
+- 端口写 `443`、`8000-8100`、`>=1000`，多个用 `/` 连接（`22/80`），各格式换成自己的写法，Surge、Stash 拆成 `OR`；
 - `no-resolve`、`extended-matching` 这类选项只保留该格式认识的；
 - sing-box 写成路由规则，相邻且条件同类、去向相同的合并成一条，`MATCH` 写成 `route.final`。
 
-TOML（Xenon）支持 `DOMAIN` 系列、`IP-CIDR`、`RULE-SET`、`DST-PORT`（`443`、`8000-8100`、`22/80`）、`NETWORK`（`TCP` / `UDP`）和 `AND`；后三种要 2026-12-29 之后的 Xenon，旧版会跳过它们。
+TOML（Xenon）支持 `DOMAIN` 系列、`IP-CIDR`、`RULE-SET`、`DST-PORT`、`NETWORK`（`TCP` / `UDP`）和 `AND`；后三种要 2026-12-29 之后的 Xenon，旧版会跳过它们。
 
 某个格式不支持的规则（例如 TOML、sing-box 没有 `GEOIP`）会去掉。模板页的“校验”会逐个格式生成一遍，列出生成失败的格式和去掉的内容。完整示例见 [`template/config.toml`](../template/config.toml)。
 

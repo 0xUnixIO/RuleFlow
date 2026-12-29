@@ -538,6 +538,56 @@ func canonicalRuleKind(kind, payload string) string {
 	return k
 }
 
+func isPortRuleKind(kind string) bool {
+	return kind == "DST-PORT" || kind == "SRC-PORT" || kind == "IN-PORT"
+}
+
+type portRange struct{ from, to int }
+
+func (p portRange) String() string {
+	if p.from == p.to {
+		return strconv.Itoa(p.from)
+	}
+	return fmt.Sprintf("%d-%d", p.from, p.to)
+}
+
+// parsePortList 读取端口条件：443、8000-8100、Surge 的 >=1000，以及用 / 连接的多个。
+func parsePortList(payload string) ([]portRange, error) {
+	const maxPort = 65535
+	invalid := fmt.Errorf("端口 %s 无效，要写成 443、8000-8100 或 22/80", payload)
+	var ports []portRange
+	for _, item := range strings.Split(payload, "/") {
+		item = strings.TrimSpace(item)
+		var p portRange
+		var err, errTo error
+		number := func(prefix string) int {
+			var n int
+			n, err = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(item, prefix)))
+			return n
+		}
+		if from, to, ok := strings.Cut(item, "-"); ok {
+			p.from, err = strconv.Atoi(strings.TrimSpace(from))
+			p.to, errTo = strconv.Atoi(strings.TrimSpace(to))
+		} else if strings.HasPrefix(item, ">=") {
+			p = portRange{number(">="), maxPort}
+		} else if strings.HasPrefix(item, "<=") {
+			p = portRange{0, number("<=")}
+		} else if strings.HasPrefix(item, ">") {
+			p = portRange{number(">") + 1, maxPort}
+		} else if strings.HasPrefix(item, "<") {
+			p = portRange{0, number("<") - 1}
+		} else {
+			n := number("")
+			p = portRange{n, n}
+		}
+		if err != nil || errTo != nil || p.from < 0 || p.to > maxPort || p.from > p.to {
+			return nil, invalid
+		}
+		ports = append(ports, p)
+	}
+	return ports, nil
+}
+
 func parseUniversalRule(text string) (universalRule, error) {
 	parts := splitRuleFields(text)
 	if len(parts) < 2 || parts[0] == "" {
@@ -777,8 +827,10 @@ func (tr *universalTranslator) unsupportedReason(r universalRule) string {
 			return "sing-box 不支持 PROTOCOL," + r.payload
 		}
 	}
-	if tr.family == TargetTOML && r.kind == "DST-PORT" && !isTOMLPortList(r.payload) {
-		return "TOML 的端口要写成 443、8000-8100 或 22/80，不能写 " + r.payload
+	if isPortRuleKind(r.kind) {
+		if _, err := parsePortList(r.payload); err != nil {
+			return err.Error()
+		}
 	}
 	for _, sub := range r.sub {
 		if reason := tr.unsupportedReason(sub); reason != "" {
@@ -786,22 +838,6 @@ func (tr *universalTranslator) unsupportedReason(r universalRule) string {
 		}
 	}
 	return ""
-}
-
-// isTOMLPortList 判断端口写法 Xenon 是否认识：单个端口、范围，或用 / 连接的多个。
-func isTOMLPortList(payload string) bool {
-	for _, item := range strings.Split(payload, "/") {
-		from, to, ranged := strings.Cut(item, "-")
-		if !ranged {
-			to = from
-		}
-		a, errA := strconv.ParseUint(strings.TrimSpace(from), 10, 16)
-		b, errB := strconv.ParseUint(strings.TrimSpace(to), 10, 16)
-		if errA != nil || errB != nil || a > b {
-			return false
-		}
-	}
-	return true
 }
 
 func (tr *universalTranslator) missingRuleSet(r universalRule, declared map[string]bool) string {
@@ -843,7 +879,7 @@ func (tr *universalTranslator) ruleOptions(options []string) []string {
 	switch tr.family {
 	case targetSurge:
 		return options
-	case TargetMihomo, targetStash:
+	case TargetMihomo, targetStash, TargetTOML:
 		var kept []string
 		for _, o := range options {
 			if strings.EqualFold(o, "no-resolve") {
@@ -890,11 +926,31 @@ func (tr *universalTranslator) ruleCondition(r universalRule) string {
 			return kind + "," + rs.url
 		}
 	}
+	if isPortRuleKind(r.kind) {
+		return tr.portCondition(r)
+	}
 	payload := r.payload
 	if r.kind == "NETWORK" && tr.family != targetSurge {
 		payload = strings.ToUpper(payload)
 	}
 	return tr.kindName(r.kind) + "," + payload
+}
+
+// portCondition 写出端口条件。Surge 和 Stash 一条只能写一个端口或范围，多个拆成 OR。
+func (tr *universalTranslator) portCondition(r universalRule) string {
+	ports, err := parsePortList(r.payload)
+	if err != nil { // unsupportedReason 已经去掉这种规则
+		return tr.kindName(r.kind) + "," + r.payload
+	}
+	items := make([]string, 0, len(ports))
+	for _, p := range ports {
+		items = append(items, p.String())
+	}
+	kind := tr.kindName(r.kind) + ","
+	if len(items) == 1 || (tr.family != targetSurge && tr.family != targetStash) {
+		return kind + strings.Join(items, "/")
+	}
+	return "OR,((" + kind + strings.Join(items, "),("+kind) + "))"
 }
 
 func (tr *universalTranslator) ruleLine(r universalRule) string {
@@ -1406,14 +1462,24 @@ func (tr *universalTranslator) singBoxRule(r universalRule) (map[string]interfac
 		if r.kind == "SRC-PORT" {
 			key, rangeKey = "source_port", "source_port_range"
 		}
-		if from, to, ok := strings.Cut(r.payload, "-"); ok {
-			return list(rangeKey, strings.TrimSpace(from)+":"+strings.TrimSpace(to)), nil
-		}
-		port, err := strconv.Atoi(strings.TrimSpace(r.payload))
+		ports, err := parsePortList(r.payload)
 		if err != nil {
-			return nil, fmt.Errorf("端口 %s 无效", r.payload)
+			return nil, err
 		}
-		return map[string]interface{}{key: []interface{}{port}}, nil
+		// 单个端口与范围写在同一条里，命中任意一个即可
+		rule := map[string]interface{}{}
+		add := func(k string, v interface{}) {
+			values, _ := rule[k].([]interface{})
+			rule[k] = append(values, v)
+		}
+		for _, p := range ports {
+			if p.from == p.to {
+				add(key, p.from)
+			} else {
+				add(rangeKey, fmt.Sprintf("%d:%d", p.from, p.to))
+			}
+		}
+		return rule, nil
 	case "PROCESS-NAME":
 		return list("process_name", r.payload), nil
 	case "PROCESS-PATH":
